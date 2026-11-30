@@ -1189,13 +1189,25 @@ def build_backend(name: str):
     raise ValueError(f"unknown backend: {name!r}")
 
 
+def model_dir_name(model: str) -> str:
+    """One directory level per model: the HF id's "/" becomes "_".
+
+    `hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4` and `gpt-6-luna` then
+    sit at the same depth. Only paths use this; seeds, cache keys, the request
+    model field, and every log entry keep the true id.
+    """
+    return model.replace("/", "_")
+
+
 def cell_out_dir(logs_root: Path, model: str, task: str, condition: str) -> Path:
-    return logs_root / model / "confirmatory" / task / condition
+    return (logs_root / model_dir_name(model) / "confirmatory" / task
+            / condition)
 
 
 def cache_file(cache_root: Path, backend: str, model: str, task: str,
                condition: str) -> Path:
-    return (cache_root / f"{backend}-{model}" / f"{task}-{condition}.jsonl")
+    return (cache_root / f"{backend}-{model_dir_name(model)}"
+            / f"{task}-{condition}.jsonl")
 
 
 STATUS_NAME_RE = re.compile(
@@ -1264,7 +1276,7 @@ def study_status(logs_root: Path, *, model: str | None = None,
     a missing or None entry falls back to the number of chains found on disk.
     """
     if model:
-        models = [model]
+        models = [model_dir_name(model)]
     else:
         models = sorted(
             str(path.parent.relative_to(logs_root))

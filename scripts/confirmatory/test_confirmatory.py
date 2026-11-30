@@ -1143,6 +1143,26 @@ def test_decode_resolution():
 
 
 # ---------------------------------------------------------------------------
+# Model directory naming (one level per model)
+# ---------------------------------------------------------------------------
+
+def test_model_dir_name_flattens_ids():
+    assert gen.model_dir_name(
+        "hugging-quants/Meta-Llama-3.1-8B-Instruct-AWQ-INT4"
+    ) == "hugging-quants_Meta-Llama-3.1-8B-Instruct-AWQ-INT4"
+    assert gen.model_dir_name("Qwen/Qwen3-32B") == "Qwen_Qwen3-32B"
+    assert gen.model_dir_name("gpt-6-luna") == "gpt-6-luna"
+
+
+def test_cell_and_cache_paths_are_one_level():
+    logs = gen.cell_out_dir(Path("/x"), "org/model", "paraphrase", "direct")
+    assert logs == Path("/x/org_model/confirmatory/paraphrase/direct")
+    assert logs.relative_to("/x").parts[0] == "org_model"
+    cache = gen.cache_file(Path("/c"), "openai_compatible", "org/model",
+                           "paraphrase", "direct")
+    assert cache.relative_to("/c").parts[0] == "openai_compatible-org_model"
+
+# ---------------------------------------------------------------------------
 # Thinking-mode control (registered design: Qwen3 / Gemma 4 non-thinking)
 # ---------------------------------------------------------------------------
 
@@ -1296,6 +1316,8 @@ TESTS = [
     test_qc_inspect_cell,
     test_qc_clean_cell_exits_zero,
     test_decode_resolution,
+    test_model_dir_name_flattens_ids,
+    test_cell_and_cache_paths_are_one_level,
     test_thinking_kwargs_registered_models,
     test_cache_key_covers_thinking_kwargs,
     test_compatible_backend_sends_chat_template_kwargs,

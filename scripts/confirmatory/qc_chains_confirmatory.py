@@ -39,6 +39,9 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate_chains_confirmatory as gen  # noqa: E402
+
 TASK_ORDER = ("paraphrase", "improve", "take_inspiration", "expand+compress")
 CONDITION_ORDER = ("direct", "uniform_list", "vs_weighted")
 
@@ -192,7 +195,8 @@ def summarize(report: dict) -> str:
 def qc_for_cell(model: str, task: str, condition: str, logs_root: Path,
                 hops: int, chains: int, n_seeds: int, *, skip_nli: bool,
                 nli_floor: float, out_dir: Path | None) -> tuple[bool, dict]:
-    cell_dir = logs_root / model / "confirmatory" / task / condition
+    cell_dir = (logs_root / gen.model_dir_name(model) / "confirmatory"
+                / task / condition)
     if not cell_dir.exists():
         print(f"MISSING cell directory: {cell_dir}")
         return True, {}

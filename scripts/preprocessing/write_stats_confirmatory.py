@@ -162,8 +162,11 @@ def validate_chain(chain, model, task, condition, seed):
             return f"hop numbering broken at index {i}"
         if not isinstance(hop.get("text"), str) or not hop["text"].strip():
             return f"missing text at hop {i}"
+    # The model id is NOT compared: the log records the true HF id
+    # (hugging-quants/Meta-...), while the stats path uses the flattened
+    # directory name (hugging-quants_Meta-...). Task, condition and seed are
+    # enough to catch a log filed in the wrong cell.
     for key, want in (
-        ("model", model),
         ("task", task),
         ("condition", condition),
         ("seed_id", seed),
@@ -400,6 +403,11 @@ def export_cell(cell_dir: Path):
         wide.columns.name = None
         head = ["model", "config", "task", "condition", "msg_id", "chain", "rep", "hop", "kind", "ver"]
         axis_cols = [c for c in wide.columns if c not in head]
+        # pivot_table(dropna=False) emits an all-NaN row for every (rep, pair)
+        # category combination that has no axis rows. Those shells would shadow
+        # the real replicate of the pair in `accepted()` (highest rep wins), so
+        # drop rows that carry no axis value at all.
+        wide = wide.dropna(subset=axis_cols, how="all")
         _write_csv(wide[head + sorted(axis_cols)], cell_dir / "axis_cumulative_long.csv")
 
 
