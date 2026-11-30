@@ -16,11 +16,13 @@ the vendor default. VENDOR_DECODE holds the pinned panel's values
 default sends no sampling arguments (recorded as model_default); --decoding
 locked is the pilot-matching 0.8/0.5 pair for exploratory-style reruns.
 THINKING MODE (registered 2026-10-31 / 2026-11-02): Qwen3-32B runs in
-non-thinking mode and Gemma-4-31B-it with thinking disabled. THINKING_DISABLED
-maps both to the chat-template switch, sent per request as
-chat_template_kwargs (vLLM) and folded into the cache key, so a response drawn
-in thinking mode can never satisfy a non-thinking call. The log entry records
-the setting per hop under chat_template_kwargs. The exploratory pilot script
+non-thinking mode and Gemma-4-31B-it with thinking disabled. Qwen3 otherwise
+defaults to thinking, so THINKING_DISABLED sends the chat-template switch as
+chat_template_kwargs (vLLM); it is folded into the cache key, so a response
+drawn in thinking mode can never satisfy a non-thinking call. Gemma 4 emits no
+think block with these messages either way (probe 2026-11-30), so no switch is
+sent for it. The log entry records the setting per hop under
+chat_template_kwargs. The exploratory pilot script
 `scripts/legacy_exploratory/generate_chains_vs.py` stays untouched as the
 exploratory record.
 
@@ -229,9 +231,12 @@ VENDOR_DECODE_SOURCE = {
 # request as vLLM's `chat_template_kwargs`; models without one send nothing.
 # Omitting it leaves Qwen3 in its default thinking mode, so this mapping is
 # part of the registered design, not a serving preference.
+# Gemma-4-31B-it is NOT in this map: served with the VS system prompt it emits
+# no think block with or without the switch (probe 2026-11-30, paraphrase
+# template: 104 completion tokens and no "<|think|>" either way), so sending
+# the kwarg would only change the cache keys and force a redraw.
 THINKING_DISABLED = {
     "Qwen/Qwen3-32B": {"enable_thinking": False},
-    "google/gemma-4-31B-it": {"enable_thinking": False},
 }
 
 

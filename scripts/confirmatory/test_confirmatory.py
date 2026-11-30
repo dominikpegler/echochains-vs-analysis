@@ -1148,11 +1148,12 @@ def test_decode_resolution():
 
 def test_thinking_kwargs_registered_models():
     assert gen.thinking_kwargs("Qwen/Qwen3-32B") == {"enable_thinking": False}
-    assert gen.thinking_kwargs("google/gemma-4-31B-it") == {
-        "enable_thinking": False}
     # the job scripts pass the served name, not the HF id
     assert gen.thinking_kwargs("Qwen3-32B") == {"enable_thinking": False}
-    assert gen.thinking_kwargs("gemma-4-31b-it") == {"enable_thinking": False}
+    # Gemma 4 emits no think block with the VS prompts either way (probe
+    # 2026-11-30), so it sends no switch and keeps its cache keys stable
+    assert gen.thinking_kwargs("gemma-4-31b-it") == {}
+    assert gen.thinking_kwargs("google/gemma-4-31B-it") == {}
     assert gen.thinking_kwargs("meta-llama/Llama-3.1-8B-Instruct") == {}
     assert gen.thinking_kwargs("gpt-6-luna") == {}
     # returns a copy, so callers cannot mutate the registered mapping
@@ -1237,7 +1238,7 @@ def test_hop_log_records_thinking_kwargs():
     tmp = fresh_tmp()
     runner = gen.ChainRunner(
         backend=FakeBackend([list_response("paraphrase")]),
-        model="google/gemma-4-31B-it", task="paraphrase",
+        model="Qwen/Qwen3-32B", task="paraphrase",
         condition="uniform_list", seeds=[seed_dict(seed_id=1)], band="sentence",
         out_dir=tmp / "logs", cache=gen.CallCache(tmp / "cache.jsonl"),
         chains=1, hops=1, partial_flush_every=2)
