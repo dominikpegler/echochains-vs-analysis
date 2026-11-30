@@ -15,7 +15,13 @@ the vendor default. VENDOR_DECODE holds the pinned panel's values
 --decoding vendor (the design default) resolves per model; --decoding
 default sends no sampling arguments (recorded as model_default); --decoding
 locked is the pilot-matching 0.8/0.5 pair for exploratory-style reruns.
-The exploratory pilot script `scripts/legacy_exploratory/generate_chains_vs.py` stays untouched as the
+THINKING MODE (registered 2026-10-31 / 2026-11-02): Qwen3-32B runs in
+non-thinking mode and Gemma-4-31B-it with thinking disabled. THINKING_DISABLED
+maps both to the chat-template switch, sent per request as
+chat_template_kwargs (vLLM) and folded into the cache key, so a response drawn
+in thinking mode can never satisfy a non-thinking call. The log entry records
+the setting per hop under chat_template_kwargs. The exploratory pilot script
+`scripts/legacy_exploratory/generate_chains_vs.py` stays untouched as the
 exploratory record.
 
 ONE call per hop stage. Direct sends its single-turn instruction and
@@ -217,6 +223,35 @@ VENDOR_DECODE_SOURCE = {
     "google/gemma-4-31B-it": "Google Gemma 4 card; verified 2026-11-02",
 }
 
+# Thinking-mode control (registered 2026-10-31/2026-11-02; paper Methods and
+# prereg ms4bk): Qwen3-32B runs in non-thinking mode and Gemma-4-31B-it with
+# thinking disabled. The switch is a chat-template variable, passed per
+# request as vLLM's `chat_template_kwargs`; models without one send nothing.
+# Omitting it leaves Qwen3 in its default thinking mode, so this mapping is
+# part of the registered design, not a serving preference.
+THINKING_DISABLED = {
+    "Qwen/Qwen3-32B": {"enable_thinking": False},
+    "google/gemma-4-31B-it": {"enable_thinking": False},
+}
+
+
+def _model_tail(name: str) -> str:
+    return name.rsplit("/", 1)[-1].lower()
+
+
+_THINKING_BY_TAIL = {_model_tail(k): v for k, v in THINKING_DISABLED.items()}
+
+
+def thinking_kwargs(model: str) -> dict:
+    """Chat-template kwargs that hold a model in non-thinking mode.
+
+    Accepts either the HF id (`Qwen/Qwen3-32B`) or the served name the job
+    scripts pass to the generator (`Qwen3-32B`, `gemma-4-31b-it`).
+    """
+    if model in THINKING_DISABLED:
+        return dict(THINKING_DISABLED[model])
+    return dict(_THINKING_BY_TAIL.get(_model_tail(model), {}))
+
 
 def resolve_decoding(model: str, mode: str | None = None,
                      temperature: float | None = None,
@@ -269,12 +304,16 @@ def make_seed(model: str, task: str, condition: str, stage_index: int,
 
 
 def cache_key(backend: str, model: str, messages: list[dict],
-              decoding: dict, random_seed: int) -> str:
-    payload = json.dumps(
-        [backend, model, messages, dict(decoding), random_seed],
-        sort_keys=True, ensure_ascii=False,
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+              decoding: dict, random_seed: int,
+              template_kwargs: dict | None = None) -> str:
+    payload = [backend, model, messages, dict(decoding), random_seed]
+    if template_kwargs:
+        # Only appended when set, so every key computed before thinking-mode
+        # control existed is unchanged and no completed cell is invalidated.
+        payload.append(dict(template_kwargs))
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
 
 
 class CallCache:
@@ -341,7 +380,11 @@ class AzureBackend:
         )
 
     def call(self, model: str, messages, decoding: dict,
-             random_seed: int) -> CallResult:
+             random_seed: int, template_kwargs: dict | None = None) -> CallResult:
+        if template_kwargs:
+            raise ValueError(
+                f"model {model!r} has no chat-template kwargs on Azure; "
+                "remove it from THINKING_DISABLED")
         resp = self.client.chat.completions.create(
             model=model, messages=messages, seed=random_seed,
             **decoding,
@@ -369,10 +412,14 @@ class CompatibleBackend:
         )
 
     def call(self, model: str, messages, decoding: dict,
-             random_seed: int) -> CallResult:
+             random_seed: int, template_kwargs: dict | None = None) -> CallResult:
+        extra = {}
+        if template_kwargs:
+            extra["extra_body"] = {
+                "chat_template_kwargs": dict(template_kwargs)}
         resp = self.client.chat.completions.create(
             model=model, messages=messages, seed=random_seed,
-            **decoding,
+            **decoding, **extra,
         )
         return CallResult(
             text=resp.choices[0].message.content.strip(),
@@ -651,7 +698,9 @@ def run_stage_call(backend, cache: CallCache, cell: CellState, *, model: str,
                               text_in)
     random_seed = make_seed(model, task, condition, stage_index, seed_id,
                             chain_id, hop_id, replicate)
-    ck = cache_key(backend.name, model, messages, decoding, random_seed)
+    tkwargs = thinking_kwargs(model)
+    ck = cache_key(backend.name, model, messages, decoding, random_seed,
+                   template_kwargs=tkwargs)
     joint = condition != "direct"
     key = vs_task_prompts.VS_TEMPLATES[stage_name]["key"] if joint else None
 
@@ -676,7 +725,8 @@ def run_stage_call(backend, cache: CallCache, cell: CellState, *, model: str,
             from_cache = True
         else:
             try:
-                fresh = backend.call(model, messages, decoding, random_seed)
+                fresh = backend.call(model, messages, decoding, random_seed,
+                                 template_kwargs=tkwargs)
             except Exception as exc:
                 last_error = exc
                 if attempt < cell.max_retries:
@@ -723,6 +773,7 @@ def run_stage_call(backend, cache: CallCache, cell: CellState, *, model: str,
             "probabilities_normalized": probabilities, "text_out": text_out,
             "attempts": attempt, "deviations": deviations,
             "from_cache": from_cache, "decoding": decoding,
+            "chat_template_kwargs": tkwargs,
         }
         # cache the response only once its parse is accepted, so resume never
         # reproduces a malformed or previously rejected response
@@ -748,6 +799,7 @@ def run_stage_call(backend, cache: CallCache, cell: CellState, *, model: str,
         "from_cache": accepted["from_cache"],
         "usage": accepted["usage"],
         "decoding": accepted["decoding"] or "model_default",
+        "chat_template_kwargs": accepted["chat_template_kwargs"],
     }
     return record
 
@@ -958,6 +1010,7 @@ class ChainRunner:
             "attempts": last["attempts"],
             "deviations": last["deviations"],
             "from_cache": last["from_cache"],
+            "chat_template_kwargs": last.get("chat_template_kwargs", {}),
         }
         if composite:
             entry["stages"] = stage_records

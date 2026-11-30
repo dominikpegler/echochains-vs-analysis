@@ -39,6 +39,7 @@ class FakeCall:
         self.temperature = self.decoding.get("temperature")
         self.top_p = self.decoding.get("top_p")
         self.random_seed = random_seed
+        self.template_kwargs = {}
 
 
 class FakeBackend:
@@ -56,10 +57,13 @@ class FakeBackend:
         self.model_version = model_version
         self.lock = threading.Lock()
 
-    def call(self, model, messages, decoding, random_seed):
+    def call(self, model, messages, decoding, random_seed,
+             template_kwargs=None):
         with self.lock:
-            self.calls.append(FakeCall(model, [dict(m) for m in messages],
-                                       decoding, random_seed))
+            call = FakeCall(model, [dict(m) for m in messages],
+                            decoding, random_seed)
+            call.template_kwargs = dict(template_kwargs or {})
+            self.calls.append(call)
             if not self.responses:
                 raise AssertionError("unexpected extra API call; queue exhausted")
             item = self.responses.pop(0)
@@ -738,7 +742,8 @@ class SeededBackend:
         self.seeds: list[int] = []
         self.lock = threading.Lock()
 
-    def call(self, model, messages, decoding, random_seed):
+    def call(self, model, messages, decoding, random_seed,
+             template_kwargs=None):
         with self.lock:
             self.seeds.append(random_seed)
         rng = random.Random(random_seed)
@@ -809,7 +814,8 @@ class SelectiveBackend:
         self.calls = 0
         self.lock = threading.Lock()
 
-    def call(self, model, messages, decoding, random_seed):
+    def call(self, model, messages, decoding, random_seed,
+             template_kwargs=None):
         with self.lock:
             self.calls += 1
         if any(self.bad_marker in m["content"] for m in messages):
@@ -1136,6 +1142,111 @@ def test_decode_resolution():
         "meta-llama/Llama-3.1-8B-Instruct"]
 
 
+# ---------------------------------------------------------------------------
+# Thinking-mode control (registered design: Qwen3 / Gemma 4 non-thinking)
+# ---------------------------------------------------------------------------
+
+def test_thinking_kwargs_registered_models():
+    assert gen.thinking_kwargs("Qwen/Qwen3-32B") == {"enable_thinking": False}
+    assert gen.thinking_kwargs("google/gemma-4-31B-it") == {
+        "enable_thinking": False}
+    # the job scripts pass the served name, not the HF id
+    assert gen.thinking_kwargs("Qwen3-32B") == {"enable_thinking": False}
+    assert gen.thinking_kwargs("gemma-4-31b-it") == {"enable_thinking": False}
+    assert gen.thinking_kwargs("meta-llama/Llama-3.1-8B-Instruct") == {}
+    assert gen.thinking_kwargs("gpt-6-luna") == {}
+    # returns a copy, so callers cannot mutate the registered mapping
+    gen.thinking_kwargs("Qwen/Qwen3-32B")["enable_thinking"] = True
+    assert gen.thinking_kwargs("Qwen/Qwen3-32B") == {"enable_thinking": False}
+
+
+def test_cache_key_covers_thinking_kwargs():
+    messages = [{"role": "user", "content": "x"}]
+    decoding = {"temperature": 0.7, "top_p": 0.8}
+    base = gen.cache_key("openai_compatible", "Qwen/Qwen3-32B", messages,
+                         decoding, 123)
+    plain = gen.cache_key("openai_compatible", "Qwen/Qwen3-32B", messages,
+                          decoding, 123, template_kwargs={})
+    thinking = gen.cache_key(
+        "openai_compatible", "Qwen/Qwen3-32B", messages, decoding, 123,
+        template_kwargs={"enable_thinking": False})
+    # empty kwargs reproduce the pre-existing key; non-empty is distinct, so a
+    # response cached in thinking mode can never satisfy a non-thinking call
+    assert base == plain
+    assert base != thinking
+    assert thinking == gen.cache_key(
+        "openai_compatible", "Qwen/Qwen3-32B", messages, decoding, 123,
+        template_kwargs={"enable_thinking": False})
+
+
+class _RecordingClient:
+    def __init__(self):
+        self.kwargs = None
+        outer = self
+
+        class _Completions:
+            def create(self, **kwargs):
+                outer.kwargs = kwargs
+                return type("R", (), {
+                    "choices": [type("C", (), {
+                        "message": type("M", (), {"content": "ok"})()})()],
+                    "model": "served-name",
+                    "usage": type("U", (), {"prompt_tokens": 1,
+                                            "completion_tokens": 2})(),
+                })()
+
+        class _Chat:
+            pass
+
+        chat = _Chat()
+        chat.completions = _Completions()
+        self.chat = chat
+
+
+def test_compatible_backend_sends_chat_template_kwargs():
+    backend = object.__new__(gen.CompatibleBackend)
+    backend.client = _RecordingClient()
+    backend.call("Qwen3-32B", [{"role": "user", "content": "x"}],
+                 {"temperature": 0.7, "top_p": 0.8}, 42,
+                 template_kwargs={"enable_thinking": False})
+    sent = backend.client.kwargs
+    assert sent["extra_body"] == {
+        "chat_template_kwargs": {"enable_thinking": False}}
+    assert sent["model"] == "Qwen3-32B"
+    # without kwargs the request keeps its original shape
+    backend.call("Llama", [{"role": "user", "content": "x"}],
+                 {"temperature": 0.6, "top_p": 0.9}, 43)
+    assert "extra_body" not in backend.client.kwargs
+
+
+def test_run_stage_call_forwards_thinking_kwargs():
+    tmp = fresh_tmp()
+    backend = FakeBackend([list_response("paraphrase")])
+    cache = gen.CallCache(tmp / "cache.jsonl")
+    cell = gen.CellState(max_retries=3)
+    record = gen.run_stage_call(
+        backend, cache, cell, model="Qwen/Qwen3-32B", task="paraphrase",
+        condition="uniform_list", stage_name="paraphrase", stage_index=0,
+        text_in="seed text", seed_id="VS_S_ENC_001", chain_id=1, hop_id=1,
+        decoding={"temperature": 0.7, "top_p": 0.8})
+    assert backend.calls[0].template_kwargs == {"enable_thinking": False}
+    assert record["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_hop_log_records_thinking_kwargs():
+    tmp = fresh_tmp()
+    runner = gen.ChainRunner(
+        backend=FakeBackend([list_response("paraphrase")]),
+        model="google/gemma-4-31B-it", task="paraphrase",
+        condition="uniform_list", seeds=[seed_dict(seed_id=1)], band="sentence",
+        out_dir=tmp / "logs", cache=gen.CallCache(tmp / "cache.jsonl"),
+        chains=1, hops=1, partial_flush_every=2)
+    runner.run(workers=1)
+    log = json.loads((tmp / "logs" / "MSG_001_chain_001.json").read_text())
+    assert log[1]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+
 TESTS = [
     test_registry_matches_canonical,
     test_prompt_templates_intact,
@@ -1184,6 +1295,11 @@ TESTS = [
     test_qc_inspect_cell,
     test_qc_clean_cell_exits_zero,
     test_decode_resolution,
+    test_thinking_kwargs_registered_models,
+    test_cache_key_covers_thinking_kwargs,
+    test_compatible_backend_sends_chat_template_kwargs,
+    test_run_stage_call_forwards_thinking_kwargs,
+    test_hop_log_records_thinking_kwargs,
 ]
 
 
