@@ -188,13 +188,15 @@ def main() -> None:
     records = sorted(out_dir.glob(
         f"FAILED_MSG_{SEED_ID}_chain_001*.json")) + sorted(
         out_dir.glob(f"FAILED_MSG_{SEED_ID}_chain_002*.json"))
+    already_applied = False
     if not records:
         if not to_write:
             print("already applied: both cache records are present and no "
                   "FAILED_MSG_* records remain.")
-            return
-        fail(f"no FAILED_MSG_* records found under {out_dir}; "
-             "cannot verify the failure history")
+            already_applied = True
+        else:
+            fail(f"no FAILED_MSG_* records found under {out_dir}; "
+                 "cannot verify the failure history")
     manifest: list[tuple[Path, Path]] = []
     for path in records:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -212,7 +214,9 @@ def main() -> None:
               f"{record.get('error')})")
     print()
 
-    if not args.apply:
+    if already_applied:
+        print("nothing to write.")
+    elif not args.apply:
         print(f"dry run: would append {len(to_write)} cache record(s) and "
               f"rename {len(manifest)} FAILED record(s).")
         print("rerun with --apply to write.")
@@ -232,13 +236,15 @@ def main() -> None:
 
     if args.resume_cmd:
         print()
-        print("resume with (from the repo root):")
+        print("resume with a clean single pass (no --rerun-failed tail):")
         print("  cd scripts/confirmatory")
+        print("  sed '/--rerun-failed-pass/d' "
+              "serve_generate_llama_musica_job.sh > "
+              "/tmp/serve_generate_llama_repair.sh")
         print("  sbatch --account=p201444 --time=08:00:00 "
-              "serve_generate_llama_musica_job.sh")
-        print("note: the job script runs the --rerun-failed tail after the "
-              "primary pass; drop that flag in a copy if you want a clean "
-              "single pass.")
+              "/tmp/serve_generate_llama_repair.sh")
+        print("to keep the job script's tail pass instead, submit "
+              "serve_generate_llama_musica_job.sh directly.")
 
 
 if __name__ == "__main__":
