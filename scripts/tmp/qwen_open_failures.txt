@@ -1,0 +1,21 @@
+# Qwen3-32B open failures at replicate 1, from --status on 2026-12-05.
+# One pair per line: task condition seed chain.
+paraphrase uniform_list VS_S_FIC_001 1
+paraphrase uniform_list VS_S_FIC_008 1
+paraphrase uniform_list VS_S_FIC_008 2
+paraphrase uniform_list VS_S_FIC_008 3
+paraphrase uniform_list VS_S_FIC_008 4
+paraphrase uniform_list VS_S_FIC_008 5
+paraphrase uniform_list VS_S_FIC_010 1
+paraphrase uniform_list VS_S_FIC_010 2
+paraphrase uniform_list VS_S_FIC_010 3
+paraphrase uniform_list VS_S_FIC_010 5
+paraphrase uniform_list VS_S_NWS_007 4
+improve uniform_list VS_S_FIC_017 1
+improve uniform_list VS_S_FIC_017 2
+improve uniform_list VS_S_FIC_017 5
+take_inspiration uniform_list VS_S_ENC_008 1
+take_inspiration uniform_list VS_S_FIC_017 1
+take_inspiration uniform_list VS_S_FIC_017 4
+take_inspiration uniform_list VS_S_FIC_018 3
+take_inspiration uniform_list VS_S_NWS_001 3
