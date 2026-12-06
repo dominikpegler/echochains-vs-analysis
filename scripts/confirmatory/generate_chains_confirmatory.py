@@ -183,6 +183,7 @@ from dotenv import load_dotenv
 
 import vs_task_prompts
 import tasks_registry
+import structural_repair
 
 MAX_SIGNED_64 = (1 << 63) - 1
 SALT = b"echochains-confirmatory-v1"
@@ -582,6 +583,27 @@ def parse_joint_response(raw: str, key: str, k: int,
     return candidates, deviations
 
 
+def repair_and_parse(raw: str, key: str, k: int,
+                     require_probabilities: bool
+                     ) -> tuple[list[dict], list[str], str] | None:
+    """Try the opt-in structural repairs; accept only an exact-k parse.
+
+    Returns (candidates, deviations, repair_class) or None.  The caller keeps
+    the original raw text for the cache and the log, so a replay applies the
+    same repair and the model's raw output is preserved.
+    """
+    for text, repair_class in structural_repair.candidate_repairs(raw, key):
+        try:
+            candidates, deviations = parse_joint_response(
+                text, key, k, require_probabilities=require_probabilities)
+        except (ParseError, WrongCountError):
+            continue
+        if len(candidates) != k:
+            continue
+        return candidates, deviations, repair_class
+    return None
+
+
 def normalize_probabilities(candidates: list[dict],
                             deviations: list[str]) -> list[float]:
     probs = [max(0.0, float(c.get("probability", 0.0))) for c in candidates]
@@ -643,8 +665,9 @@ class CellState:
     With `workers > 1` the counters are shared under a lock.
     """
 
-    def __init__(self, max_retries: int):
+    def __init__(self, max_retries: int, structural_repair: bool = False):
         self.max_retries = max_retries
+        self.structural_repair = structural_repair
         self.successes = 0
         self.retry_needed = 0
         self.chains_completed = 0
@@ -741,18 +764,25 @@ def run_stage_call(backend, cache: CallCache, cell: CellState, *, model: str,
             model_version = fresh.model_version
             usage = fresh.usage
         if joint:
+            repaired_class: str | None = None
             try:
                 candidates, parse_devs = parse_joint_response(
                     raw, key, k, require_probabilities=condition == "vs_weighted")
-            except WrongCountError:
-                # fewer than 2 usable candidates: retry first, then fail
-                last_error = ParseError("fewer than 2 usable candidates")
-                failed_raws.append(raw)
-                continue
-            except ParseError as exc:
-                last_error = exc
-                failed_raws.append(raw)
-                continue
+            except (WrongCountError, ParseError) as exc:
+                repaired = (repair_and_parse(
+                    raw, key, k, condition == "vs_weighted")
+                    if cell.structural_repair else None)
+                if repaired is None:
+                    if isinstance(exc, WrongCountError):
+                        last_error = ParseError(
+                            "fewer than 2 usable candidates")
+                    else:
+                        last_error = exc
+                    failed_raws.append(raw)
+                    continue
+                candidates, parse_devs, repaired_class = repaired
+            if repaired_class is not None:
+                parse_devs.append(f"repaired_{repaired_class}")
             if "wrong_count" in parse_devs and not from_cache \
                     and attempt < cell.max_retries:
                 # a response with the exact count is preferred; retry before
@@ -831,6 +861,7 @@ class ChainRunner:
                  max_retries: int = 3,
                  vs_k: int = vs_task_prompts.VS_K,
                  decoding: dict | None = None,
+                 structural_repair: bool = False,
                  verbose: bool = False):
         self.backend = backend
         self.model = model
@@ -849,7 +880,8 @@ class ChainRunner:
         self.vs_k = vs_k
         self.decoding = DECODING["locked"] if decoding is None \
             else dict(decoding)
-        self.cell = CellState(max_retries=max_retries)
+        self.cell = CellState(max_retries=max_retries,
+                              structural_repair=structural_repair)
         self._stop = threading.Event()
         self._progress_lock = threading.Lock()
         self._progress_count = 0
@@ -1398,7 +1430,8 @@ def run_cell(backend, *, model: str, task: str, condition: str, band: str,
              max_retries: int, limit_seeds: int | None,
              limit_chains: int | None, limit_hops: int | None,
              decoding: dict | None = None, workers: int = 1,
-             rerun_failed: bool = False, verbose: bool = False) -> None:
+             rerun_failed: bool = False, structural_repair: bool = False,
+             verbose: bool = False) -> None:
     expected = TASK_BANDS[task]
     if band != expected:
         raise ValueError(f"seed band {band!r} does not match task {task!r}'s "
@@ -1420,7 +1453,8 @@ def run_cell(backend, *, model: str, task: str, condition: str, band: str,
         seeds=seeds, band=band, out_dir=out_dir,
         cache=cache, chains=chains, hops=hops, replicate=replicate,
         partial_flush_every=partial_flush_every, max_retries=max_retries,
-        decoding=decoding, verbose=verbose,
+        decoding=decoding, structural_repair=structural_repair,
+        verbose=verbose,
     )
     print(f"=== {task} / {condition} ===")
     runner.run(limit_seeds=limit_seeds, limit_chains=limit_chains,
@@ -1516,6 +1550,13 @@ def main(argv=None) -> int:
                         help="rerun the chains recorded in FAILED_MSG_* as a "
                              "new replicate (highest failed replicate + 1); "
                              "the original logs are never overwritten")
+    parser.add_argument("--repair-structural", action="store_true",
+                        help="opt-in response-validation repair for a resume: "
+                             "unique near-miss list key, missing closing string "
+                             "delimiter, missing text-key quote, or unescaped "
+                             "inner quotes; each repair is logged as "
+                             "repaired_<class> and the raw response is cached "
+                             "unchanged (default: frozen parser)")
     parser.add_argument("--verbose", action="store_true",
                         help="print a line per hop flush and per completed "
                              "chain (default: one progress line every 5%% of "
@@ -1594,7 +1635,9 @@ def main(argv=None) -> int:
                  limit_chains=args.limit_chains,
                  limit_hops=args.limit_hops,
                  decoding=decoding, workers=args.workers,
-                 rerun_failed=args.rerun_failed, verbose=args.verbose)
+                 rerun_failed=args.rerun_failed,
+                 structural_repair=args.repair_structural,
+                 verbose=args.verbose)
     return 0
 
 
