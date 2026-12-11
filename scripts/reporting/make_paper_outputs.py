@@ -602,16 +602,20 @@ def write_power_tables():
         r"\begin{table*}[!t]", r"\centering",
         r"\caption{Simulated support rates (fraction of 2,000 simulated studies in which the "
         r"hypothesis component passed its registered criteria) at the "
-        r"90 seeds $\times$ five chains design. The joint H3 criterion passed in " + _pct(g("effect_pilot_rerun.H3a"))
-        + r" of a repeat simulation with a different random seed.}"
+        r"90 seeds $\times$ five chains design. The joint H3 criterion passed in "
+        + _pct(g("effect_pilot.H3a"))
+        + r" at the pilot effect ("
+        + _pct(g("effect_pilot_rerun.H3a"))
+        + r" in a repeat simulation with a different random seed).}"
         + r"\label{tab:power-oc}",
-        r"\begin{tabular}{lccccc}",
-        r"Scenario & H1 & H2 & H3 (both axes) & H4 & H5 \\",
+        r"\begin{tabular}{lcccccc}",
+        r"Scenario & H1 & H2 & H3-abstract & H3-factual & H4 & H5 \\",
         r"\hline",
     ]
     for label, key in oc_rows:
-        oc_lines.append("{} & {} & {} & {} & {} & {} \\\\".format(
-            label, _pct(g(key + ".H1")), _pct(g(key + ".H2")), _pct(g(key + ".H3a")),
+        oc_lines.append("{} & {} & {} & {} & {} & {} & {} \\\\".format(
+            label, _pct(g(key + ".H1")), _pct(g(key + ".H2")),
+            _pct(g(key + ".H3_abs")), _pct(g(key + ".H3_fct")),
             _pct(g(key + ".H3b")), _pct(g(key + ".H4"))))
     oc_lines += [r"\end{tabular}", r"\end{table*}", ""]
     (PUB_BASE / "tab_power_oc.tex").write_text("\n".join(oc_lines), encoding="utf-8")

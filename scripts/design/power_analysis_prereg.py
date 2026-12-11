@@ -708,7 +708,8 @@ for design in DESIGNS:
                               + design[1]),
         design, 1.0, tasks_like_pilot=True, uniform_label="direct")
     design_curve[f"{design[0]}x{design[1]}"] = {
-        "h3a": rr["H3a"], "h3a_se": rr["H3a_se"]}
+        "h3a": rr["H3a"], "h3a_se": rr["H3a_se"],
+            "h3_abs": rr["H3_abs"], "h3_fct": rr["H3_fct"]}
 
 power_json = {
     "design": "90x5",
@@ -717,14 +718,19 @@ power_json = {
     "family_false_alarm_design_range": {"lo": 0.01, "hi": 0.04},
     "effect_none": {
         "H1": r90_none["H1_var"], "H2": r90_none["H2"], "H3a": r90_none["H3a"],
+        "H3_abs": r90_none["H3_abs"], "H3_fct": r90_none["H3_fct"],
         "H3b": r90_none["H3b"], "H4": r90_none["H4"]},
     "effect_half": {
         "H1": r90_half["H1_var"], "H2": r90_half["H2"], "H3a": r90_half["H3a"],
+        "H3_abs": r90_half["H3_abs"], "H3_fct": r90_half["H3_fct"],
         "H3b": r90_half["H3b"], "H4": r90_half["H4"]},
     "effect_pilot": {
         "H1": r90_full["H1_var"], "H2": r90_full["H2"], "H3a": r90_full["H3a"],
+        "H3_abs": r90_full["H3_abs"], "H3_fct": r90_full["H3_fct"],
         "H3b": r90_full["H3b"], "H4": r90_full["H4"]},
-    "effect_pilot_rerun": {"H3a": r90_rerun["H3a"]},
+    "effect_pilot_rerun": {"H3a": r90_rerun["H3a"],
+                           "H3_abs": r90_rerun["H3_abs"],
+                           "H3_fct": r90_rerun["H3_fct"]},
     "halfwidths": {
         "variance_contrast": r90_full["H1_var_hw_mean"],
         "cosine": r90_full["H2_cos_hw_mean"],
