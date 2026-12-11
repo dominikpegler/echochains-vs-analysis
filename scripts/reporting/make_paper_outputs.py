@@ -602,11 +602,11 @@ def write_power_tables():
         r"\begin{table*}[!t]", r"\centering",
         r"\caption{Simulated support rates (fraction of 2,000 simulated studies in which the "
         r"hypothesis component passed its registered criteria) at the "
-        r"90 seeds $\times$ five chains design. H3a passed in " + _pct(g("effect_pilot_rerun.H3a"))
+        r"90 seeds $\times$ five chains design. The joint rule for H3 passed in " + _pct(g("effect_pilot_rerun.H3a"))
         + r" of a repeat simulation with a different random seed.}"
         + r"\label{tab:power-oc}",
         r"\begin{tabular}{lccccc}",
-        r"Scenario & H1 & H2 & H3a & H3b & H4 \\",
+        r"Scenario & H1 & H2 & H3 (joint) & H4 & H5 \\",
         r"\hline",
     ]
     for label, key in oc_rows:
@@ -620,10 +620,10 @@ def write_power_tables():
                for a, b in [(50, 9), (75, 6), (90, 5), (112, 4), (112, 5), (150, 3)]]
     dc_lines = [
         r"\begin{table*}[!t]", r"\centering",
-        r"\caption{H3a support rate at the pilot effect across seed $\times$ chain allocations.}"
+        r"\caption{Joint H3 support rate at the pilot effect across seed $\times$ chain allocations.}"
         + r"\label{tab:power-design-curve}",
         r"\begin{tabular}{lc}",
-        r"Design & H3a \\",
+        r"Design & H3 (joint) \\",
         r"\hline",
     ]
     for label, key in dc_rows:
