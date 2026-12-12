@@ -31,7 +31,7 @@ DESC = DATA_DIR / "pub" / "confirmatory" / "descriptives" / "metrics_pub.json"
 HYP = DATA_DIR / "pub" / "confirmatory" / "hypothesis_tests" / "hypothesis_tests.json"
 OUT = DATA_DIR / "pub" / "confirmatory" / "results"
 
-COND = {"Direct": "direct", "Multi-k": "uniform_list", "VS": "vs_weighted"}
+COND = {"Direct": "direct", "Uniform": "uniform_list", "VS": "vs_weighted"}
 TASK = {
     "Paraphrase": "paraphrase",
     "Improve": "improve",
@@ -108,7 +108,7 @@ def check_sigma() -> None:
                 vals[COND[col]] = expected
                 compare("tab_results_sigma.tex", model, task, col, printed, expected, ".4f")
         for col, num, den in (("VS/Direct", "vs_weighted", "direct"),
-                              ("VS/Multi-k", "vs_weighted", "uniform_list")):
+                              ("VS/Uniform", "vs_weighted", "uniform_list")):
             if col in header:
                 compare("tab_results_sigma.tex", model, task, col,
                         row[header.index(col)], vals[num] / vals[den], ".4f")
@@ -196,7 +196,7 @@ def check_coverage() -> None:
                    and c["Task"] == row[1]}
         expected = {
             "Direct": str(by_cond["Direct"]["Chains"]),
-            "Multi-k": str(by_cond["Multi-k uniform"]["Chains"]),
+            "Uniform": str(by_cond[next(k for k in by_cond if k not in ("Direct", "VS"))]["Chains"]),
             "VS": str(by_cond["VS"]["Chains"]),
             "Seeds": str(by_cond["Direct"]["Seeds"]),
             "Expected": str(by_cond["Direct"]["Expected chains"]),
