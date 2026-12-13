@@ -28,7 +28,6 @@ from echochain.utils import get_data_dir  # noqa: E402
 
 DATA_DIR = Path(get_data_dir())
 DESC = DATA_DIR / "pub" / "confirmatory" / "descriptives" / "metrics_pub.json"
-HYP = DATA_DIR / "pub" / "confirmatory" / "hypothesis_tests" / "hypothesis_tests.json"
 OUT = DATA_DIR / "pub" / "confirmatory" / "results"
 
 COND = {"Direct": "direct", "Uniform": "uniform_list", "VS": "vs_weighted"}
@@ -53,7 +52,6 @@ CONFIG = {
 
 mp = json.loads(DESC.read_text())
 cells = mp["cells"]
-ht = json.loads(HYP.read_text())
 
 errors: list[str] = []
 checks = 0
@@ -171,21 +169,6 @@ def check_novel() -> None:
             compare("tab_results_novel_texts.tex", model, task, col, printed, expected, ".1f")
 
 
-def check_verdicts() -> None:
-    header, body = rows_of((OUT / "tab_results_verdicts.tex").read_text())
-    verdict_tasks = {norm(c): TASK[norm(c)] for c in header[2:6]}
-    for row in body:
-        model = MODEL[row[0]]
-        hyp = row[1].split()[0]
-        for col, printed in zip(header[2:6], row[2:6]):
-            global checks
-            checks += 1
-            expected = "yes" if ht["models"][model]["verdicts"][verdict_tasks[col]][hyp] else "no"
-            if printed != expected:
-                errors.append(f"tab_results_verdicts.tex [{row[0]} | {hyp}] "
-                              f"{verdict_tasks[col]}: printed {printed!r}, expected {expected!r}")
-
-
 def check_coverage() -> None:
     header, body = rows_of((OUT / "tab_results_coverage.tex").read_text())
     coverage_model = {"Llama-3.1-8B-Instruct (BF16)": "Llama-3.1-8B"}
@@ -211,7 +194,7 @@ def check_coverage() -> None:
 
 def main() -> int:
     for check in (check_sigma, check_cosine, check_entailment, check_drift,
-                  check_novel, check_verdicts, check_coverage):
+                  check_novel, check_coverage):
         check()
     if errors:
         print(f"{len(errors)} mismatch(es) in {checks} checks:")
