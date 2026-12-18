@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 
 REPO = Path(__file__).resolve().parent.parent.parent
-PROMPTS_DIR = REPO / "scripts" / "pipeline"
+PROMPTS_DIR = REPO / "scripts" / "confirmatory"
 for p in [REPO, REPO / "pub-utils", PROMPTS_DIR]:
     if p.exists() and str(p) not in sys.path:
         sys.path.insert(0, str(p))
