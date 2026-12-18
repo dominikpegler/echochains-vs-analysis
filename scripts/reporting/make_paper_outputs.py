@@ -49,6 +49,8 @@ PROMPTS_DIR = REPO / "scripts" / "confirmatory"
 for p in [REPO, REPO / "pub-utils", PROMPTS_DIR]:
     if p.exists() and str(p) not in sys.path:
         sys.path.insert(0, str(p))
+from dotenv import load_dotenv
+load_dotenv(REPO / ".env")
 
 import vs_task_prompts as VSP
 
