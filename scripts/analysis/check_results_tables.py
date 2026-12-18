@@ -192,9 +192,44 @@ def check_coverage() -> None:
                               f"printed {printed!r}, expected {expected[col]!r}")
 
 
+TRUNC = (DATA_DIR / "pub" / "confirmatory" / "truncation_audit"
+         / "truncation_audit.json")
+TRUNC_MODEL = {
+    "GPT-6 Luna": "gpt-6-luna",
+    "Llama-3.1-8B": "Llama-3.1-8B",
+    "Qwen3-32B": "Qwen3-32B",
+    "Gemma-4-31B-it": "gemma-4-31b-it",
+}
+TRUNC_TASK = {
+    "Paraphrase": "paraphrase",
+    "Improve": "improve",
+    "Take inspiration": "take_inspiration",
+    "Expand+compress": "expand+compress",
+}
+
+
+def check_truncation() -> None:
+    ta = json.loads(TRUNC.read_text())
+    by_key = {(c["model"], c["task"], c["condition"]): c
+              for c in ta["by_cell"]}
+    header, body = rows_of((OUT / "tab_truncation_audit.tex").read_text())
+    col_fields = {
+        "Hop texts": "share_over",
+        "Final hop": "share_final_over",
+        "Seed-hop pairs": "nli_share",
+    }
+    for row in body:
+        model = TRUNC_MODEL[row[0]]
+        task = TRUNC_TASK[row[1]]
+        c = by_key[(model, task, "direct")]
+        for col, printed in zip(header[2:], row[2:]):
+            compare("tab_truncation_audit.tex", model, task, col, printed,
+                    100.0 * c[col_fields[col]], ".1f")
+
+
 def main() -> int:
     for check in (check_sigma, check_cosine, check_entailment, check_drift,
-                  check_novel, check_coverage):
+                  check_novel, check_coverage, check_truncation):
         check()
     if errors:
         print(f"{len(errors)} mismatch(es) in {checks} checks:")

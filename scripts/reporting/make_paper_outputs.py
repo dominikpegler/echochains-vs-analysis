@@ -650,6 +650,63 @@ def write_power_tables():
     print("Wrote", PUB_BASE / "tab_power_oc.tex", "and", PUB_BASE / "tab_power_design_curve.tex")
 
 
+def write_truncation_table():
+    """Write the truncation-audit table from the JSON export.
+
+    Reads pub/confirmatory/truncation_audit/truncation_audit.json (written by
+    analysis_04_truncation_audit.ipynb) and emits the direct-prompting table
+    to pub/confirmatory/results/tab_truncation_audit.tex. Runs on every
+    invocation, alongside the prompt and power tables. (2026-12-18)
+    """
+    src = (PUB_BASE / "confirmatory" / "truncation_audit"
+           / "truncation_audit.json")
+    data = json.loads(src.read_text(encoding="utf-8"))
+    by_key = {(c["model"], c["task"], c["condition"]): c
+              for c in data["by_cell"]}
+
+    model_order = [
+        ("gpt-6-luna", "GPT-6 Luna"),
+        ("Llama-3.1-8B", "Llama-3.1-8B"),
+        ("Qwen3-32B", "Qwen3-32B"),
+        ("gemma-4-31b-it", "Gemma-4-31B-it"),
+    ]
+    task_order = [
+        ("paraphrase", "Paraphrase"),
+        ("improve", "Improve"),
+        ("take_inspiration", "Take inspiration"),
+        ("expand+compress", "Expand+compress"),
+    ]
+    rows = []
+    for model, model_label in model_order:
+        for task, task_label in task_order:
+            c = by_key[(model, task, "direct")]
+            rows.append({
+                "Model": model_label,
+                "Task": task_label,
+                "Hop texts": 100.0 * c["share_over"],
+                "Final hop": 100.0 * c["share_final_over"],
+                "Seed-hop pairs": 100.0 * c["nli_share"],
+            })
+    tbl = pd.DataFrame(rows)
+    _assert_no_nan(tbl, "tab_truncation_audit")
+    spec = TableSpec(
+        caption=(
+            "Share of texts above the truncation limits under direct "
+            "prompting, in percent. Hop texts: transmitted texts over hops 1 "
+            "to 200 above the 384-token limit of the embedding model. Final "
+            "hop: hop 200 texts above the same limit. Seed-hop pairs: seed and "
+            "hop 200 above the 512-token limit of the NLI model."
+        ),
+        label="tab:truncation_audit",
+        width="1col", wrap="plain", placement="htbp",
+        use_siunitx=False, float_fmt="{:.1f}",
+        fontsize_pt=None, use_index=False,
+    )
+    out = PUB_BASE / "confirmatory" / "results" / "tab_truncation_audit.tex"
+    write_table(tbl, out, spec)
+    print("Wrote", out)
+
+
 def write_prompt_table():
     """Write the prompt-template table from the locked code literals.
 
@@ -1294,7 +1351,8 @@ def main():
     # run, whichever stage is requested. (2026-11-17)
     write_prompt_table()
     write_power_tables()
-    stages = ["prompts", "power-tables"]
+    write_truncation_table()
+    stages = ["prompts", "power-tables", "truncation-table"]
     if args.stage in ("tables", "all"):
         run_tables()
         stages.append("tables")
