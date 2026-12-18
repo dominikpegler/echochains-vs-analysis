@@ -610,6 +610,7 @@ def write_power_tables():
     ]
     oc_lines = [
         r"\begin{table}[htbp]", r"\centering",
+        r"\renewcommand{\arraystretch}{1.15}",
         r"\caption{Simulated support rates (fraction of 2,000 simulated studies in which the "
         r"hypothesis component passed its registered criteria) at the "
         r"90 seeds $\times$ five chains design. The joint H3 criterion passed in "
@@ -619,7 +620,7 @@ def write_power_tables():
         + r" in a repeat simulation with a different random seed).}"
         + r"\label{tab:power-oc}",
         r"\begin{tabular}{lccc}",
-        r"Outcome & Global null & Pilot effect & Half pilot effect \\",
+        r"Outcome & \shortstack{Global\\null} & \shortstack{Pilot\\effect} & \shortstack{Half\\pilot\\effect} \\",
         r"\hline",
     ]
     for label, metric in oc_rows:
