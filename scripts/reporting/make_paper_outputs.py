@@ -595,10 +595,18 @@ def write_power_tables():
             val = val[int(k)] if k.isdigit() else val[k]
         return val
 
-    oc_rows = [
+    oc_cols = [
         ("Global null", "effect_none"),
         ("Pilot effect", "effect_pilot"),
         ("Half pilot effect", "effect_half"),
+    ]
+    oc_rows = [
+        ("H1", "H1"),
+        ("H2", "H2"),
+        (r"H3-abstract", "H3_abs"),
+        (r"H3-factual", "H3_fct"),
+        ("H4", "H3b"),
+        ("H5", "H4"),
     ]
     oc_lines = [
         r"\begin{table}[htbp]", r"\centering",
@@ -610,15 +618,17 @@ def write_power_tables():
         + _pct(g("effect_pilot_rerun.H3a"))
         + r" in a repeat simulation with a different random seed).}"
         + r"\label{tab:power-oc}",
-        r"\begin{tabular}{lcccccc}",
-        r"Scenario & H1 & H2 & H3-abstract & H3-factual & H4 & H5 \\",
+        r"\begin{tabular}{lccc}",
+        r"Outcome & Global null & Pilot effect & Half pilot effect \\",
         r"\hline",
     ]
-    for label, key in oc_rows:
-        oc_lines.append("{} & {} & {} & {} & {} & {} & {} \\\\".format(
-            label, _pct(g(key + ".H1")), _pct(g(key + ".H2")),
-            _pct(g(key + ".H3_abs")), _pct(g(key + ".H3_fct")),
-            _pct(g(key + ".H3b")), _pct(g(key + ".H4"))))
+    for label, metric in oc_rows:
+        oc_lines.append("{} & {} & {} & {} \\\\".format(
+            label,
+            _pct(g(oc_cols[0][1] + "." + metric)),
+            _pct(g(oc_cols[1][1] + "." + metric)),
+            _pct(g(oc_cols[2][1] + "." + metric)),
+        ))
     oc_lines += [r"\end{tabular}", r"\end{table}", ""]
     (PUB_BASE / "tab_power_oc.tex").write_text("\n".join(oc_lines), encoding="utf-8")
 
