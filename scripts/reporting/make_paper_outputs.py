@@ -698,7 +698,7 @@ def write_truncation_table():
             "hop 200 above the 512-token limit of the NLI model."
         ),
         label="tab:truncation_audit",
-        width="1col", wrap="plain", placement="htbp",
+        width="2col", wrap="plain", placement="htbp",
         use_siunitx=False, float_fmt="{:.1f}",
         fontsize_pt=None, use_index=False,
     )
