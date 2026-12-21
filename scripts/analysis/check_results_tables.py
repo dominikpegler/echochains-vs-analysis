@@ -157,6 +157,23 @@ def check_drift() -> None:
             compare("tab_results_drift.tex", model, task, col, printed, expected, ".3f")
 
 
+def check_drift_other_axes() -> None:
+    measures = {}
+    for c in COND:
+        measures[f"{c} Valence"] = (COND[c], "valence_neg_to_pos")
+        measures[f"{c} Tone intensity"] = (COND[c], "tone_neutral_to_intense")
+        measures[f"{c} Extremity"] = (COND[c], "moderate_to_extreme")
+    header, body = rows_of((OUT / "tab_results_drift_other_axes.tex").read_text())
+    for row in body:
+        model, task = MODEL[row[0]], TASK[row[1]]
+        for col, printed in zip(header[2:], row[2:]):
+            if col not in measures:
+                continue
+            condition, axis = measures[col]
+            expected = 200.0 * cell(model, task, condition)["mu"]["per_axis"][axis]
+            compare("tab_results_drift_other_axes.tex", model, task, col, printed, expected, ".3f")
+
+
 def check_novel() -> None:
     header, body = rows_of((OUT / "tab_results_novel_texts.tex").read_text())
     for row in body:
@@ -274,7 +291,7 @@ def check_truncation() -> None:
 
 def main() -> int:
     for check in (check_sigma, check_cosine, check_entailment, check_drift,
-                  check_novel, check_coverage, check_truncation,
+                  check_drift_other_axes, check_novel, check_coverage, check_truncation,
                   check_length_diagnostics):
         check()
     if errors:
