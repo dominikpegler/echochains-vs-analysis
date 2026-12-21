@@ -192,6 +192,51 @@ def check_coverage() -> None:
                               f"printed {printed!r}, expected {expected[col]!r}")
 
 
+def check_length_diagnostics() -> None:
+    global checks
+    header, body = rows_of((OUT / "tab_results_length_diagnostics.tex").read_text())
+    records = mp["diagnostics"]["delta_len"]["top_spikes"]
+    by_key = {
+        (r["Model"], r["Task"], r["Condition"], int(r["Hop"])): r
+        for r in records
+    }
+    if len(body) != len(records):
+        errors.append(
+            f"tab_results_length_diagnostics.tex: {len(body)} rows, "
+            f"expected {len(records)}"
+        )
+    float_cols = {"Mean change", "Median change", "Mean ratio", "Median ratio",
+                  "Max abs change"}
+    int_cols = {"Hop", "Chains over 200", "Chains over 1000"}
+    for row in body:
+        rec = by_key.get((row[0], row[1], row[2], int(row[3])))
+        if rec is None:
+            errors.append(
+                "tab_results_length_diagnostics.tex: "
+                f"no JSON record for {(row[0], row[1], row[2], row[3])}"
+            )
+            continue
+        for col, printed in zip(header[3:], row[3:]):
+            if col in float_cols:
+                compare("tab_results_length_diagnostics.tex",
+                        rec["Model"], rec["Task"], col, printed,
+                        rec[col], ".2f")
+            elif col in int_cols:
+                checks += 1
+                want = str(int(rec[col]))
+                if printed != want:
+                    errors.append(
+                        f"tab_results_length_diagnostics.tex "
+                        f"[{rec['Model']} | {rec['Task']}] column '{col}': "
+                        f"printed {printed!r}, expected {want!r}"
+                    )
+            else:
+                errors.append(
+                    f"tab_results_length_diagnostics.tex: "
+                    f"unexpected column {col!r}"
+                )
+
+
 TRUNC = (DATA_DIR / "pub" / "confirmatory" / "truncation_audit"
          / "truncation_audit.json")
 TRUNC_MODEL = {
@@ -229,7 +274,8 @@ def check_truncation() -> None:
 
 def main() -> int:
     for check in (check_sigma, check_cosine, check_entailment, check_drift,
-                  check_novel, check_coverage, check_truncation):
+                  check_novel, check_coverage, check_truncation,
+                  check_length_diagnostics):
         check()
     if errors:
         print(f"{len(errors)} mismatch(es) in {checks} checks:")
