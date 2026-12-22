@@ -571,6 +571,14 @@ def _pct(x):
     return f"{100.0 * float(x):.0f}\\%"
 
 
+def _pct_null(x):
+    """Percent string for the null column, marking nonzero rates below 0.5%."""
+    x = float(x)
+    if 0.0 < x < 0.005:
+        return r"$<$0.5\%"
+    return _pct(x)
+
+
 def _sci(x):
     """Plain sci-notation string for a half-width (matches the paper's fs macro)."""
     return format("%.1e" % float(x))
@@ -617,7 +625,8 @@ def write_power_tables():
         + _pct(g("effect_pilot.H3a"))
         + r" at the pilot effect ("
         + _pct(g("effect_pilot_rerun.H3a"))
-        + r" in a repeat simulation with a different random seed).}"
+        + r" in a repeat simulation with a different random seed). "
+        r"Values below 0.5\% are shown as $<0.5$\%.}"
         + r"\label{tab:power-oc}",
         r"\begin{tabular}{lccc}",
         r"Outcome & \shortstack{Global\\null} & \shortstack{Pilot\\effect} & \shortstack{Half\\pilot\\effect} \\",
@@ -626,7 +635,7 @@ def write_power_tables():
     for label, metric in oc_rows:
         oc_lines.append("{} & {} & {} & {} \\\\".format(
             label,
-            _pct(g(oc_cols[0][1] + "." + metric)),
+            _pct_null(g(oc_cols[0][1] + "." + metric)),
             _pct(g(oc_cols[1][1] + "." + metric)),
             _pct(g(oc_cols[2][1] + "." + metric)),
         ))
@@ -776,11 +785,12 @@ def write_prompt_table():
             )
         )
     caption = (
-        "Prompt templates for the confirmatory tasks. Each hop stage sends one "
-        "system prompt and one user prompt. The user prompt appends the probability "
-        "gloss (VS) or the list-only gloss (Multi-k uniform) to the task sentence, "
-        "followed by the input text. \\{k\\} is the candidate count ($k = 5$), and "
-        "the JSON key names the candidate list in the response."
+        "Prompt templates for the confirmatory tasks. Each hop stage has one "
+        "system prompt and one user prompt. The user prompt appends an instruction "
+        "to state a probability for each candidate under VS or to return a list of "
+        "candidates under multi-candidate uniform to the task sentence, followed by "
+        "the input text. \\{k\\} is the candidate count ($k = 5$), and the JSON key "
+        "names the candidate list in the response."
     )
     tex = "\n".join([
         r"\begin{table*}[!t]",
