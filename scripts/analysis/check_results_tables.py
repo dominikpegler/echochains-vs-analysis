@@ -254,6 +254,51 @@ def check_length_diagnostics() -> None:
                 )
 
 
+def check_power_halfwidths() -> None:
+    global checks
+    pw = json.loads((DATA_DIR / "pub" / "power_sim_results.json").read_text())
+    ht = json.loads(
+        (DATA_DIR / "pub" / "confirmatory" / "hypothesis_tests"
+         / "hypothesis_tests.json").read_text()
+    )
+    path = DATA_DIR / "pub" / "tab_power_halfwidths.tex"
+    tex = path.read_text()
+    header, body = rows_of(tex)
+    mapping = {
+        "Variance contrast": ("variance_contrast", "variance", ".4f", 1.0),
+        "Cosine similarity": ("cosine", "cosine", ".3f", 1.0),
+        "Seed-to-hop entailment": ("ent_seed_to_hop", "entail_ab", ".3f", 1.0),
+        "Hop-to-seed entailment": ("ent_hop_to_seed", "entail_ba", ".3f", 1.0),
+        "Entailment asymmetry": ("ent_asymmetry", "entail_asymmetry", ".3f", 1.0),
+        "Drift, abstract-to-concrete": ("drift.abstract", "drift_abstract", ".3f", 200.0),
+        "Drift, factual-to-narrative": ("drift.factual", "drift_factual", ".3f", 200.0),
+    }
+
+    def get(obj, dotted):
+        for key in dotted.split("."):
+            obj = obj[key]
+        return obj
+
+    if len(body) != len(mapping):
+        errors.append(f"tab_power_halfwidths.tex: {len(body)} rows, expected {len(mapping)}")
+    for row in body:
+        if row[0] not in mapping:
+            errors.append(f"tab_power_halfwidths.tex: unexpected row {row[0]!r}")
+            continue
+        ppath, rpath, fmt, scale = mapping[row[0]]
+        for col, printed, expected in (
+            ("Planned", row[1], get(pw["halfwidths"], ppath) * scale),
+            ("Realized", row[2], ht["prose"]["halfwidths"][rpath] * scale),
+        ):
+            checks += 1
+            want = format(expected, fmt)
+            if printed != want:
+                errors.append(
+                    f"tab_power_halfwidths.tex [{row[0]}] column '{col}': "
+                    f"printed {printed!r}, expected {want!r}"
+                )
+
+
 TRUNC = (DATA_DIR / "pub" / "confirmatory" / "truncation_audit"
          / "truncation_audit.json")
 TRUNC_MODEL = {
@@ -292,7 +337,7 @@ def check_truncation() -> None:
 def main() -> int:
     for check in (check_sigma, check_cosine, check_entailment, check_drift,
                   check_drift_other_axes, check_novel, check_coverage, check_truncation,
-                  check_length_diagnostics):
+                  check_length_diagnostics, check_power_halfwidths):
         check()
     if errors:
         print(f"{len(errors)} mismatch(es) in {checks} checks:")

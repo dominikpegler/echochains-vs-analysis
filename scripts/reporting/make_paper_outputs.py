@@ -637,7 +637,7 @@ def write_power_tables():
                for a, b in [(50, 9), (75, 6), (90, 5), (112, 4), (112, 5), (150, 3)]]
     dc_lines = [
         r"\begin{table}[htbp]", r"\centering",
-        r"\caption{Support rate for the joint H3 criterion at the pilot effect across seed $\times$ chain allocations.}"
+        r"\caption{Support rate for the joint H3 criterion at the effect observed in the exploratory study across seed $\times$ chain allocations.}"
         + r"\label{tab:power-design-curve}",
         r"\begin{tabular}{lc}",
         r"Design & H3 (both axes) \\",
@@ -648,6 +648,53 @@ def write_power_tables():
     dc_lines += [r"\end{tabular}", r"\end{table}", ""]
     (PUB_BASE / "tab_power_design_curve.tex").write_text("\n".join(dc_lines), encoding="utf-8")
     print("Wrote", PUB_BASE / "tab_power_oc.tex", "and", PUB_BASE / "tab_power_design_curve.tex")
+
+
+def write_power_halfwidths_table():
+    """Write the planned-versus-realized interval half-width table.
+
+    Planned half-widths come from pub/power_sim_results.json (the same JSON
+    the paper's `power` alias reads); realized half-widths come from
+    pub/confirmatory/hypothesis_tests/hypothesis_tests.json (the same JSON
+    the paper's `tests` alias reads). Both columns use fixed decimal notation.
+    """
+    pw = json.loads((PUB_BASE / "power_sim_results.json").read_text(encoding="utf-8"))
+    ht = json.loads(
+        (PUB_BASE / "confirmatory" / "hypothesis_tests" / "hypothesis_tests.json")
+        .read_text(encoding="utf-8")
+    )
+    planned = pw["halfwidths"]
+    realized = ht["prose"]["halfwidths"]
+    rows = [
+        ("Variance contrast", planned["variance_contrast"], realized["variance"], ".4f"),
+        ("Cosine similarity", planned["cosine"], realized["cosine"], ".3f"),
+        ("Seed-to-hop entailment", planned["ent_seed_to_hop"], realized["entail_ab"], ".3f"),
+        ("Hop-to-seed entailment", planned["ent_hop_to_seed"], realized["entail_ba"], ".3f"),
+        ("Entailment asymmetry", planned["ent_asymmetry"], realized["entail_asymmetry"], ".3f"),
+        ("Drift, abstract-to-concrete", planned["drift"]["abstract"] * HOP,
+         realized["drift_abstract"] * HOP, ".3f"),
+        ("Drift, factual-to-narrative", planned["drift"]["factual"] * HOP,
+         realized["drift_factual"] * HOP, ".3f"),
+    ]
+    caption = (
+        r"Planned and realized mean interval half-widths at the effect observed "
+        r"in the exploratory study. Planned values are from the power analysis; "
+        r"realized values average the confirmatory tests at the 72-seed analysis "
+        r"sample. Drift half-widths are in axis units per 200 hops."
+    )
+    lines = [
+        r"\begin{table}[htbp]", r"\centering",
+        r"\caption{" + caption + r"}\label{tab:power-halfwidths}",
+        r"\begin{tabular}{lcc}",
+        r"Outcome & Planned & Realized \\",
+        r"\hline",
+    ]
+    for label, pval, rval, fmt in rows:
+        lines.append("{} & {} & {} \\\\".format(label, format(pval, fmt), format(rval, fmt)))
+    lines += [r"\end{tabular}", r"\end{table}", ""]
+    out = PUB_BASE / "tab_power_halfwidths.tex"
+    out.write_text("\n".join(lines), encoding="utf-8")
+    print("Wrote", out)
 
 
 def write_truncation_table():
@@ -1351,6 +1398,7 @@ def main():
     # run, whichever stage is requested. (2026-11-17)
     write_prompt_table()
     write_power_tables()
+    write_power_halfwidths_table()
     write_truncation_table()
     stages = ["prompts", "power-tables", "truncation-table"]
     if args.stage in ("tables", "all"):
