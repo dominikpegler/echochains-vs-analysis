@@ -64,6 +64,9 @@ The layout is study-first, then pipeline stage:
   - `preprocessing/` — chain-log exports feeding the analyses:
     `write_stats_confirmatory.py` (incremental walker computing the pilot's
     cumulative metrics and axis scores for the confirmatory logs; GPU required)
+    and `write_entailment_rates.py` (final-hop NLI argmax entailment rates and
+    class probabilities for both seed-hop directions; GPU recommended, CPU
+    fallback available)
   - `analysis/` — confirmatory analysis notebooks and results checks:
     `analysis_01_descriptives_confirmatory.ipynb`,
     `analysis_02_hypothesis_tests.ipynb`,
@@ -89,8 +92,9 @@ Exploratory (pilot) assets keep their existing paths (`pub/descriptives*`,
 `data/exploratory/stats/{,vs_weighted,vs_argmax}`) and are frozen; confirmatory
 chain logs live under `data/confirmatory/logs/<model>/confirmatory/<task>/<condition>/`
 (`<model>` may be an HF id with an org prefix), and confirmatory analysis exports
-under `data/confirmatory/stats/<model>/<config>/<task>/<condition>/`
-and `pub/confirmatory/<analysis>/`.
+under `data/confirmatory/stats/<model>/<config>/<task>/<condition>/`,
+derived final-hop entailment rates under
+`data/confirmatory/derived/entailment_rates/`, and `pub/confirmatory/<analysis>/`.
 
 The exploratory descriptive analysis (tables, figures, `metrics_pub.json`) is
 `scripts/exploratory/analysis/analysis_01_descriptives_exploratory.ipynb` (run
@@ -105,9 +109,33 @@ summaries) are in
 they read the exports written by
 `scripts/confirmatory/preprocessing/write_stats_confirmatory.py`.
 
-The preregistered H1--H4 hypothesis tests live in
-`scripts/confirmatory/analysis/analysis_02_hypothesis_tests.ipynb` (a stub
-notebook to be filled in).
+The final-hop entailment rates used by the primary H2 and H4 tests are written
+by:
+
+    python scripts/confirmatory/preprocessing/write_entailment_rates.py
+
+Run this after `write_stats_confirmatory.py` and before the hypothesis tests.
+It scores stored final-hop seed-hop pairs in both directions with
+`microsoft/deberta-large-mnli`, using the same accepted-chain rule as the
+analysis (highest complete replicate per seed x chain; dialogue seeds excluded
+by default, leaving 72 seeds per task). One wide row per chain is written with
+the argmax label, binary entailment indicator, and all three class
+probabilities for both directions:
+
+    $DATA_DIR/data/confirmatory/derived/entailment_rates/<model>/<config>/<task>/<condition>/entailment_rates.parquet
+    $DATA_DIR/data/confirmatory/derived/entailment_rates/entailment_rates_all.parquet
+    $DATA_DIR/data/confirmatory/derived/entailment_rates/coverage.json
+
+The script uses CUDA when available (fp16) and falls back to float32 CPU. It is
+resumable at the cell level: rerunning skips cells whose candidate logs and
+settings are unchanged. Use `--dry-run` to list pending cells, `--force` to
+recompute, and `--include-dialogue` to change the sample. See `--help` for
+device, batch-size, and max-length options.
+
+The preregistered H1--H5 hypothesis tests live in
+`scripts/confirmatory/analysis/analysis_02_hypothesis_tests.ipynb`. The
+entailment tests use the argmax rates from `write_entailment_rates.py` and keep
+the preregistered probability-based comparison in the same export.
 
 ## Related repositories
 

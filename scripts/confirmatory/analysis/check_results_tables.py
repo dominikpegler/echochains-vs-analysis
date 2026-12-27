@@ -124,12 +124,13 @@ def check_cosine() -> None:
                     expected, ".3f")
 
 
-def check_entailment() -> None:
+def check_entailment(metric_names=("entail_ab_rate", "entail_ba_rate"),
+                     filename="tab_results_fidelity_entailment.tex") -> None:
     measures = {}
     for c in COND:
-        measures[f"{c} s→h"] = (COND[c], "entail_ab")
-        measures[f"{c} h→s"] = (COND[c], "entail_ba")
-    header, body = rows_of((OUT / "tab_results_fidelity_entailment.tex").read_text())
+        measures[f"{c} s→h"] = (COND[c], metric_names[0])
+        measures[f"{c} h→s"] = (COND[c], metric_names[1])
+    header, body = rows_of((OUT / filename).read_text())
     for row in body:
         model, task = MODEL[row[0]], TASK[row[1]]
         for col, printed in zip(header[2:], row[2:]):
@@ -137,8 +138,14 @@ def check_entailment() -> None:
                 continue
             condition, measure = measures[col]
             expected = cell(model, task, condition)["last_hop"][measure]["mean"]
-            compare("tab_results_fidelity_entailment.tex", model, task, col, printed,
-                    expected, ".3f")
+            compare(filename, model, task, col, printed, expected, ".3f")
+
+
+def check_entailment_probability() -> None:
+    check_entailment(
+        metric_names=("entail_ab", "entail_ba"),
+        filename="tab_results_fidelity_entailment_probability.tex",
+    )
 
 
 def check_drift() -> None:
@@ -335,7 +342,8 @@ def check_truncation() -> None:
 
 
 def main() -> int:
-    for check in (check_sigma, check_cosine, check_entailment, check_drift,
+    for check in (check_sigma, check_cosine, check_entailment,
+                  check_entailment_probability, check_drift,
                   check_drift_other_axes, check_novel, check_coverage, check_truncation,
                   check_length_diagnostics, check_power_halfwidths):
         check()
