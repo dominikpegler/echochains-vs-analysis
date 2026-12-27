@@ -677,9 +677,6 @@ def write_power_halfwidths_table():
     rows = [
         ("Variance contrast", planned["variance_contrast"], realized["variance"], ".4f"),
         ("Cosine similarity", planned["cosine"], realized["cosine"], ".3f"),
-        ("Seed-to-hop entailment", planned["ent_seed_to_hop"], realized["entail_ab"], ".3f"),
-        ("Hop-to-seed entailment", planned["ent_hop_to_seed"], realized["entail_ba"], ".3f"),
-        ("Entailment asymmetry", planned["ent_asymmetry"], realized["entail_asymmetry"], ".3f"),
         ("Drift, abstract-to-concrete", planned["drift"]["abstract"] * HOP,
          realized["drift_abstract"] * HOP, ".3f"),
         ("Drift, factual-to-narrative", planned["drift"]["factual"] * HOP,
@@ -689,8 +686,9 @@ def write_power_halfwidths_table():
         r"Planned and realized mean interval half-widths at the effect observed "
         r"in the exploratory study. Planned values are from the power analysis; "
         r"realized values average the confirmatory tests at the 72-seed analysis "
-        r"sample. Realized entailment half-widths use argmax entailment rates. "
-        r"Drift half-widths are in axis units per 200 hops."
+        r"sample. Entailment rows are omitted because the power analysis used "
+        r"the preregistered probability measure and the primary analysis uses "
+        r"argmax entailment rates. Drift half-widths are in axis units per 200 hops."
     )
     lines = [
         r"\begin{table}[htbp]", r"\centering",

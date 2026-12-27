@@ -274,9 +274,6 @@ def check_power_halfwidths() -> None:
     mapping = {
         "Variance contrast": ("variance_contrast", "variance", ".4f", 1.0),
         "Cosine similarity": ("cosine", "cosine", ".3f", 1.0),
-        "Seed-to-hop entailment": ("ent_seed_to_hop", "entail_ab", ".3f", 1.0),
-        "Hop-to-seed entailment": ("ent_hop_to_seed", "entail_ba", ".3f", 1.0),
-        "Entailment asymmetry": ("ent_asymmetry", "entail_asymmetry", ".3f", 1.0),
         "Drift, abstract-to-concrete": ("drift.abstract", "drift_abstract", ".3f", 200.0),
         "Drift, factual-to-narrative": ("drift.factual", "drift_factual", ".3f", 200.0),
     }
