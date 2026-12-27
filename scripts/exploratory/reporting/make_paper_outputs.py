@@ -689,7 +689,8 @@ def write_power_halfwidths_table():
         r"Planned and realized mean interval half-widths at the effect observed "
         r"in the exploratory study. Planned values are from the power analysis; "
         r"realized values average the confirmatory tests at the 72-seed analysis "
-        r"sample. Drift half-widths are in axis units per 200 hops."
+        r"sample. Realized entailment half-widths use argmax entailment rates. "
+        r"Drift half-widths are in axis units per 200 hops."
     )
     lines = [
         r"\begin{table}[htbp]", r"\centering",
