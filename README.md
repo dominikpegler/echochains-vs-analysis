@@ -47,30 +47,42 @@ installable library. Everything imports the shared `echochain` package and
 `.ipynb` files; there is no jupytext pairing, and runnable scripts live next to
 them as plain `.py` files.
 
-- `scripts/confirmatory/` — confirmatory study setup + collection:
-  - `corpus_sampler.py` / `.ipynb` — preregistered seed draw
-  - `axes_validation.ipynb` — semantic-axis validation before the freeze
-  - `generate_chains_confirmatory.py` (frozen implementation) and
-    `generate_chains_confirmatory.ipynb` (local prototype driver)
-  - `serve_model.sh` (vLLM launcher: local GPU and ASC-5 via `--slurm`)
-  - `qc_chains_confirmatory.py`, `test_confirmatory.py`
-  - `vs_task_prompts.py`, `tasks_registry.py` (locked prompts)
-- `scripts/preprocessing/` — chain-log exports feeding the analyses:
-  `write_stats_confirmatory.py` (incremental walker computing the pilot's
-  cumulative metrics and axis scores for the confirmatory logs; GPU required)
-- `scripts/analysis/` — analysis notebooks plus
-  post-hoc computation from the shard exports (`write_stats_long.py`,
-  `write_axis_csv.py`, `compute_sigma.py`, `compute_sigma_exploratory.py`,
-  `compute_sigma_sensitivity.py`).
-- `scripts/design/` — study design, sample-size and power analysis:
-  `design_size.py`, `power_analysis_design.py`,
-  `power_analysis_prereg.py` (plus its `.ipynb`).
-- `scripts/reporting/` — publication outputs written to `DATA_DIR/pub/`:
-  `make_paper_outputs.py`, `make_slide_figures.py`.
-- `scripts/legacy_exploratory/` — everything from the exploratory study:
-  the pilot chain generator (`generate_chains_vs.py` + notebook), the pilot
-  seeds (`exploratory/seeds/`), the shard/embeddings machinery, and the
-  old `legacy/` tree (`analysis_01_vs`).
+The layout is study-first, then pipeline stage:
+
+- `scripts/confirmatory/` — the preregistered confirmatory study:
+  - `collection/` — study setup and collection:
+    - `corpus_sampler.py` / `.ipynb` — preregistered seed draw
+    - `axes_validation.ipynb` — semantic-axis validation before the freeze
+    - `generate_chains_confirmatory.py` (frozen implementation) and
+      `generate_chains_confirmatory.ipynb` (local prototype driver)
+    - `serve_model.sh` (vLLM launcher: local GPU and ASC-5 via `--slurm`)
+    - `qc_chains_confirmatory.py`, `test_confirmatory.py`
+    - `vs_task_prompts.py`, `tasks_registry.py` (locked prompts)
+  - `design/` — study design, sample-size and power analysis:
+    `design_size.py`, `power_analysis_design.py`,
+    `power_analysis_prereg.py` (plus its `.ipynb`)
+  - `preprocessing/` — chain-log exports feeding the analyses:
+    `write_stats_confirmatory.py` (incremental walker computing the pilot's
+    cumulative metrics and axis scores for the confirmatory logs; GPU required)
+  - `analysis/` — confirmatory analysis notebooks and results checks:
+    `analysis_01_descriptives_confirmatory.ipynb`,
+    `analysis_02_hypothesis_tests.ipynb`,
+    `analysis_03_results_assets.ipynb`,
+    `analysis_04_truncation_audit.ipynb`, `check_results_tables.py`
+- `scripts/exploratory/` — the exploratory pilot study:
+  - `collection/` — pilot chain generator (`generate_chains_vs.py` +
+    notebook), pilot seeds (`exploratory_seeds/`), and the shard/embeddings
+    machinery
+  - `analysis/` — pilot analysis notebook
+    (`analysis_01_descriptives_exploratory.ipynb`) plus post-hoc computation
+    from the shard exports (`write_stats_long.py`, `write_axis_csv.py`,
+    `compute_sigma.py`, `compute_sigma_exploratory.py`,
+    `compute_sigma_sensitivity.py`)
+  - `reporting/` — exploratory publication outputs written to
+    `DATA_DIR/pub/`: `make_paper_outputs.py`, `make_slide_figures.py`
+- `scripts/shared/` — paper assets used across studies (`reporting/`).
+- `scripts/legacy/` — retired code kept for provenance only
+  (`exploratory_old/analysis_01_vs`).
 
 Study assets under `DATA_DIR` are kept apart by a `confirmatory` path component.
 Exploratory (pilot) assets keep their existing paths (`pub/descriptives*`,
@@ -81,19 +93,21 @@ under `data/confirmatory/stats/<model>/<config>/<task>/<condition>/`
 and `pub/confirmatory/<analysis>/`.
 
 The exploratory descriptive analysis (tables, figures, `metrics_pub.json`) is
-`scripts/analysis/analysis_01_descriptives_exploratory.ipynb` (run all cells), or
-the staged re-export in `scripts/reporting/make_paper_outputs.py`:
+`scripts/exploratory/analysis/analysis_01_descriptives_exploratory.ipynb` (run
+all cells), or the staged re-export in
+`scripts/exploratory/reporting/make_paper_outputs.py`:
 
-    python scripts/reporting/make_paper_outputs.py --stage all
+    python scripts/exploratory/reporting/make_paper_outputs.py --stage all
 
 The confirmatory descriptives (coverage, final-hop tables, variance and drift
-summaries) are in `scripts/analysis/analysis_01_descriptives_confirmatory.ipynb`;
+summaries) are in
+`scripts/confirmatory/analysis/analysis_01_descriptives_confirmatory.ipynb`;
 they read the exports written by
-`scripts/preprocessing/write_stats_confirmatory.py`.
+`scripts/confirmatory/preprocessing/write_stats_confirmatory.py`.
 
 The preregistered H1--H4 hypothesis tests live in
-`scripts/analysis/analysis_02_hypothesis_tests.ipynb` (a stub notebook to be
-filled in).
+`scripts/confirmatory/analysis/analysis_02_hypothesis_tests.ipynb` (a stub
+notebook to be filled in).
 
 ## Related repositories
 
