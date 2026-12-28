@@ -675,7 +675,6 @@ def write_power_halfwidths_table():
     planned = pw["halfwidths"]
     realized = ht["prose"]["halfwidths"]
     rows = [
-        ("Variance contrast", planned["variance_contrast"], realized["variance"], ".4f"),
         ("Cosine similarity", planned["cosine"], realized["cosine"], ".3f"),
         ("Drift, abstract-to-concrete", planned["drift"]["abstract"] * HOP,
          realized["drift_abstract"] * HOP, ".3f"),
@@ -686,9 +685,10 @@ def write_power_halfwidths_table():
         r"Planned and realized mean interval half-widths at the effect observed "
         r"in the exploratory study. Planned values are from the power analysis; "
         r"realized values average the confirmatory tests at the 72-seed analysis "
-        r"sample. Entailment rows are omitted because the power analysis used "
-        r"the preregistered probability measure and the primary analysis uses "
-        r"argmax entailment rates. Drift half-widths are in axis units per 200 hops."
+        r"sample. Diversity and entailment rows are omitted because the power "
+        r"analysis used the preregistered validated-axis variance and probability "
+        r"measures, whereas the primary analysis uses full-embedding dispersion "
+        r"and argmax entailment rates. Drift half-widths are in axis units per 200 hops."
     )
     lines = [
         r"\begin{table}[htbp]", r"\centering",

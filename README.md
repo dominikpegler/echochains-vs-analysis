@@ -133,9 +133,58 @@ recompute, and `--include-dialogue` to change the sample. See `--help` for
 device, batch-size, and max-length options.
 
 The preregistered H1--H5 hypothesis tests live in
-`scripts/confirmatory/analysis/analysis_02_hypothesis_tests.ipynb`. The
+`scripts/confirmatory/analysis/analysis_02_hypothesis_tests.ipynb`. The primary
+H1 and H5 diversity tests use the full-embedding dispersion from
+`write_full_dispersion.py`; the preregistered validated-axis variance tests are
+kept as the `preregistered_axes` comparison in the same export. The H2 and H4
 entailment tests use the argmax rates from `write_entailment_rates.py` and keep
 the preregistered probability-based comparison in the same export.
+
+Supplementary analyses from the feedback plan:
+
+- **AN-01 full-embedding within-seed dispersion**:
+  `scripts/confirmatory/preprocessing/write_full_dispersion.py` re-embeds the
+  accepted final-hop texts with `all-mpnet-base-v2` and writes, per seed, the
+  mean pairwise cosine distance among its five chains. Outputs go to
+  `$DATA_DIR/data/confirmatory/derived/full_dispersion/` (per-cell parquet +
+  meta, merged `full_dispersion_all.parquet`, `coverage.json`) and the
+  seed-level contrast summary to
+  `$DATA_DIR/pub/confirmatory/full_dispersion/full_dispersion.json`. It is
+  cell-resumable (`--dry-run`, `--force`, `--device`, `--batch-size`), CPU
+  capable, and uses the same accepted-chain rule as the primary analysis.
+- **AN-02 variance decomposition**:
+  `scripts/confirmatory/analysis/compute_variance_decomposition.py` fits a
+  random-intercept REML mixed model to each dimension of the final-hop
+  all-mpnet-base-v2 full embeddings (`y_ij = mu + u_seed + e_chain`), reports
+  between-seed, within-seed, total variance and ICC averaged over the 768
+  embedding dimensions, and contrasts conditions with a paired seed-cluster
+  bootstrap. It writes
+  `$DATA_DIR/data/confirmatory/derived/variance_decomposition/variance_decomposition_all.parquet`
+  and
+  `$DATA_DIR/pub/confirmatory/variance_decomposition/variance_decomposition.json`.
+  `--bootstrap N` sets the number of resamples (`--bootstrap 0` skips the
+  bootstrap).
+- **Appendix tables for AN-02 and AN-04**:
+  `scripts/confirmatory/analysis/write_supplementary_tables.py` reads the two
+  summary JSONs and writes the LaTeX tables
+  (`tab_variance_decomposition.tex`,
+  `tab_variance_contrasts_vs_direct.tex`,
+  `tab_variance_contrasts_vs_uniform.tex`,
+  `tab_truncation_sensitivity.tex`, and
+  `tab_truncation_sensitivity_counts.tex`) under
+  `$DATA_DIR/pub/confirmatory/results/`. The notebook
+  `analysis_03_results_assets.ipynb` reads the primary full-embedding
+  dispersion summary from `metrics_pub.json` for the H1 figure and table.
+- **AN-04 truncation sensitivity**:
+  `scripts/confirmatory/analysis/compute_truncation_sensitivity.py` implements
+  the complete-case sensitivity analysis: seeds with any over-limit final-hop
+  embedding text (>384 tokens) or NLI seed-hop pair (>512 tokens) are excluded
+  across conditions within a model-task cell, and the H1--H5 tests are rerun
+  with the same paired tests and BH family. Outputs go to
+  `$DATA_DIR/pub/confirmatory/truncation_sensitivity/truncation_sensitivity.json`
+  and `$DATA_DIR/data/confirmatory/derived/truncation_sensitivity/`. The
+  tokenizer flags are written to
+  `chain_truncation_flags.parquet` (reused by `--flags-only`).
 
 ## Related repositories
 

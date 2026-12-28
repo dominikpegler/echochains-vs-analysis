@@ -272,7 +272,6 @@ def check_power_halfwidths() -> None:
     tex = path.read_text()
     header, body = rows_of(tex)
     mapping = {
-        "Variance contrast": ("variance_contrast", "variance", ".4f", 1.0),
         "Cosine similarity": ("cosine", "cosine", ".3f", 1.0),
         "Drift, abstract-to-concrete": ("drift.abstract", "drift_abstract", ".3f", 200.0),
         "Drift, factual-to-narrative": ("drift.factual", "drift_factual", ".3f", 200.0),
