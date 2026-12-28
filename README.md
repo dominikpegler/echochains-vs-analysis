@@ -162,6 +162,21 @@ Supplementary analyses from the feedback plan:
   seed-clustered cell-hop summary
   `$DATA_DIR/pub/confirmatory/dispersion_trajectories/dispersion_trajectories_summary.parquet`.
   Hop 200 reproduces `full_dispersion_all.parquet`; run on the GPU workstation.
+- **Examples-figure seed trajectories (examples figure only)**:
+  `scripts/confirmatory/preprocessing/write_examples_figure_seed_trajectories.py`
+  selects the main example seeds exactly as `analysis_03_results_assets.ipynb`
+  does and the top-k seeds per hypothesis (default 3, `--top-k`) for the
+  appendix version, then embeds all 201 hops of their accepted chains and
+  computes, per seed and hop, the mean cosine similarity to the seed and the
+  mean axis scores on the abstract-to-concrete and factual-to-narrative axes.
+  It writes `examples_figure_seed_trajectories.parquet`,
+  `examples_figure_seed_trajectories.meta.json`,
+  `examples_figure_cases.json` (rank-1 seeds, main figure), and
+  `examples_figure_cases_top3.json` (top-k seeds, appendix figure) under
+  `$DATA_DIR/data/confirmatory/derived/examples_figure/`. Dispersion per seed
+  and hop is not recomputed; it is read from
+  `dispersion_trajectories_all.parquet`. Run on the GPU workstation
+  (`--dry-run`, `--device`, `--batch-size`).
 - **AN-02 variance decomposition**:
   `scripts/confirmatory/analysis/compute_variance_decomposition.py` fits a
   random-intercept REML mixed model to each dimension of the final-hop
