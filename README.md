@@ -134,7 +134,7 @@ device, batch-size, and max-length options.
 
 The preregistered H1--H5 hypothesis tests live in
 `scripts/confirmatory/analysis/analysis_02_hypothesis_tests.ipynb`. The primary
-H1 and H5 diversity tests use the full-embedding dispersion from
+H1 and H5 diversity tests use the between-chain dispersion from
 `write_full_dispersion.py`; the preregistered validated-axis variance tests are
 kept as the `preregistered_axes` comparison in the same export. The H2 and H4
 entailment tests use the argmax rates from `write_entailment_rates.py` and keep
