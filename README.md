@@ -152,6 +152,16 @@ Supplementary analyses from the feedback plan:
   `$DATA_DIR/pub/confirmatory/full_dispersion/full_dispersion.json`. It is
   cell-resumable (`--dry-run`, `--force`, `--device`, `--batch-size`), CPU
   capable, and uses the same accepted-chain rule as the primary analysis.
+- **All-hop dispersion trajectories**:
+  `scripts/confirmatory/preprocessing/write_dispersion_trajectories.py`
+  embeds all 201 hops of the accepted chains and computes the same between-chain
+  dispersion per seed and hop. It writes per-cell
+  `dispersion_trajectories.parquet`, a merged
+  `dispersion_trajectories_all.parquet` and `coverage.json` under
+  `$DATA_DIR/data/confirmatory/derived/dispersion_trajectories/`, plus the
+  seed-clustered cell-hop summary
+  `$DATA_DIR/pub/confirmatory/dispersion_trajectories/dispersion_trajectories_summary.parquet`.
+  Hop 200 reproduces `full_dispersion_all.parquet`; run on the GPU workstation.
 - **AN-02 variance decomposition**:
   `scripts/confirmatory/analysis/compute_variance_decomposition.py` fits a
   random-intercept REML mixed model to each dimension of the final-hop
