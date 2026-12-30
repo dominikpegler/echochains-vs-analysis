@@ -227,7 +227,7 @@ def write_truncation_tables():
         ),
         label="tab:truncation-sensitivity-counts",
         wrap="threeparttable",
-        width="2col",
+        width="1col",
         use_siunitx=False,
         use_index=False,
         fontsize_pt=(8, 9),
