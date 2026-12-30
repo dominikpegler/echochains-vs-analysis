@@ -26,6 +26,18 @@ Outputs (under ``$DATA_DIR/data/confirmatory/derived/examples_figure/``):
     examples_figure_seed_trajectories.meta.json
     examples_figure_cases.json
     examples_figure_cases_top3.json
+    examples_figure_chain_pc1.parquet
+
+The ``examples_figure_chain_pc1.parquet`` file stores, for the five chains of
+each example seed, the per-hop projection onto the first principal component of
+the full ``all-mpnet-base-v2`` embedding space. PC1 is fit per example seed on
+the pooled chains (5) and hops (0..200) of the two H1 plotted conditions
+(``direct`` and ``vs_weighted``); the projection is then written for every
+condition. The component is centered so the hop-0 projection is zero (all five
+chains share the seed at hop 0) and sign-flipped so the ``vs_weighted``
+hop-200 mean is positive. These trajectories feed the H1 panel of the
+"Option B2" examples figure, where the five-chain fan-out visualizes the same
+between-chain dispersion that H1 measures.
 
 Usage:
     python scripts/confirmatory/preprocessing/write_examples_figure_seed_trajectories.py --dry-run
@@ -56,8 +68,36 @@ load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 EMBEDDING_MODEL_NAME = "all-mpnet-base-v2"
 AXES_TO_COMPUTE = ("abstract_to_concrete", "factual_to_narrative")
-SCRIPT_VERSION = "1"
+SCRIPT_VERSION = "2"
 DEFAULT_BATCH_SIZE = 128
+
+# Allowed tasks/models for example selection. Overridden by
+# examples_figure_sampling_config.json in the derived examples_figure directory
+# when present (the notebook writes this file from its EXAMPLE_TASKS and
+# EXAMPLE_MODELS constants).
+EXAMPLE_TASKS = ["paraphrase", "improve"]
+EXAMPLE_MODELS = [
+    "Llama-3.1-8B",
+    "Qwen3-32B",
+    "gemma-4-31b-it",
+    "gpt-6-luna",
+]
+
+# Conditions whose chains/hops are pooled to fit the per-seed PC1 used in the
+# examples-figure H1 panel (the two plotted conditions for H1). The projection
+# is still written for every condition so the data are complete.
+PC1_FIT_CONDITIONS = ("direct", "vs_weighted")
+
+CHAIN_PC1_COLUMNS = [
+    "model",
+    "config",
+    "task",
+    "condition",
+    "msg_id",
+    "chain",
+    "hop",
+    "pc1",
+]
 
 TRAJECTORY_COLUMNS = [
     "model",
@@ -84,7 +124,20 @@ def get_paths():
     )
 
 
-def select_example_cases(hyp_pub: Path, top_k: int = 3) -> list[dict]:
+def load_sampling_config(derived_root: Path):
+    cfg_path = derived_root / "examples_figure_sampling_config.json"
+    if cfg_path.exists():
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return (
+            list(cfg.get("tasks", EXAMPLE_TASKS)),
+            list(cfg.get("models", EXAMPLE_MODELS)),
+        )
+    return list(EXAMPLE_TASKS), list(EXAMPLE_MODELS)
+
+
+def select_example_cases(
+    hyp_pub: Path, top_k: int = 3, tasks=None, models=None
+) -> list[dict]:
     """Select the top-k example seeds per hypothesis (rank 1 = analysis_03 cell 27)."""
     ht = json.loads((hyp_pub / "hypothesis_tests.json").read_text(encoding="utf-8"))
     pe = pd.read_parquet(hyp_pub / "per_seed_estimands.parquet")
@@ -94,6 +147,14 @@ def select_example_cases(hyp_pub: Path, top_k: int = 3) -> list[dict]:
         for t in block["tests"]
     ]
     tests = pd.DataFrame(rows)
+    if tasks is not None:
+        tests = tests[tests["task"].isin(tasks)]
+    if models is not None:
+        tests = tests[tests["model"].isin(models)]
+    if tests.empty:
+        raise ValueError(
+            f"no hypothesis tests match tasks={tasks} models={models}"
+        )
 
     def seed_values(model: str, task: str, estimand: str) -> pd.DataFrame:
         sub = pe[
@@ -242,7 +303,109 @@ def compute_seed(
             }
         )
     df = pd.DataFrame(rows, columns=TRAJECTORY_COLUMNS)
-    return df, accepted_sources, skipped, recs[0]["texts"][0]
+    chains = [int(r["chain"]) for r in recs]
+    return df, accepted_sources, skipped, recs[0]["texts"][0], emb, chains
+
+
+def _build_chain_pc1(
+    emb_by_seed: dict[tuple[str, str, str], tuple[np.ndarray, list[int]]],
+    cases: list[dict],
+) -> tuple[list[dict], dict[tuple[str, str], float]]:
+    """Per-chain PC1 trajectories for the examples-figure H1 panel.
+
+    For each example seed, PC1 is fit on the pooled embeddings of the five
+    chains and all hops (0..200) of the two H1 plotted conditions
+    (``direct`` and ``vs_weighted``). Every condition's chains are then
+    projected onto that component. The component is centered so the hop-0
+    projection is zero and sign-flipped so the ``vs_weighted`` hop-200 mean is
+    positive.
+
+    Returns (rows, var_explained) where rows is a list of long-format dicts
+    with one entry per chain, hop, and condition, and var_explained maps
+    (case_name, seed) -> fraction of variance captured by PC1.
+    """
+    from sklearn.decomposition import PCA
+
+    # Map (case_name, seed) -> (model, config, task) for row writing.
+    case_meta: dict[tuple[str, str], dict] = {}
+    for case in cases:
+        for seed in case["seeds"]:
+            case_meta[(case["case"], seed)] = {
+                "model": case["model"],
+                "config": case["config"],
+                "task": case["task"],
+            }
+
+    rows: list[dict] = []
+    var_explained: dict[tuple[str, str], float] = {}
+    # Group conditions by (case_name, seed).
+    grouped: dict[tuple[str, str], dict[str, tuple[np.ndarray, list[int]]]] = {}
+    for (case_name, seed, condition), payload in emb_by_seed.items():
+        grouped.setdefault((case_name, seed), {})[condition] = payload
+
+    for (case_name, seed), by_cond in sorted(grouped.items()):
+        meta = case_meta.get((case_name, seed))
+        if meta is None:
+            print(f"  skip PC1 for {case_name}/{seed}: no case meta")
+            continue
+        # Pool embeddings across the H1 plotted conditions.
+        pool = []
+        for cond in PC1_FIT_CONDITIONS:
+            if cond not in by_cond:
+                print(
+                    f"  skip PC1 for {case_name}/{seed}: missing condition {cond}"
+                )
+                pool = None
+                break
+            emb, _ = by_cond[cond]
+            n_chains, n_hops, _ = emb.shape
+            pool.append(emb.reshape(n_chains * n_hops, -1))
+        if not pool:
+            continue
+        pooled = np.concatenate(pool, axis=0)
+
+        pca = PCA(n_components=1, svd_solver="full")
+        pca.fit(pooled)
+        comp = pca.components_[0]  # (n_dim,)
+        var_explained[(case_name, seed)] = float(pca.explained_variance_ratio_[0])
+
+        # Center so hop-0 projection is zero. At hop 0 all five chains share the
+        # seed text, so every hop-0 embedding is identical; project that vector
+        # and subtract.
+        any_emb = next(iter(by_cond.values()))[0]
+        hop0_center = float(any_emb[0, 0] @ comp)
+
+        # Project every condition's chains; flip sign so the vs_weighted
+        # hop-200 mean is positive.
+        proj_by_cond: dict[str, np.ndarray] = {}
+        for cond, (emb, chains) in by_cond.items():
+            proj = emb @ comp  # (n_chains, n_hops)
+            proj = proj - hop0_center
+            proj_by_cond[cond] = (proj, chains)
+
+        vs_proj, _ = proj_by_cond.get("vs_weighted", (np.empty(0), []))
+        if vs_proj.size and float(vs_proj[:, -1].mean()) < 0:
+            for cond in proj_by_cond:
+                proj, chains = proj_by_cond[cond]
+                proj_by_cond[cond] = (-proj, chains)
+
+        for cond, (proj, chains) in proj_by_cond.items():
+            n_chains, n_hops = proj.shape
+            for ci, cid in enumerate(chains):
+                for hop in range(n_hops):
+                    rows.append(
+                        {
+                            "model": meta["model"],
+                            "config": meta["config"],
+                            "task": meta["task"],
+                            "condition": cond,
+                            "msg_id": seed,
+                            "chain": int(cid),
+                            "hop": int(hop),
+                            "pc1": float(proj[ci, hop]),
+                        }
+                    )
+    return rows, var_explained
 
 
 def main():
@@ -268,7 +431,12 @@ def main():
     exclude_dialogue = True
     keep = E.keep_seeds(seeds_df, exclude_dialogue)
 
-    cases = select_example_cases(hyp_pub, top_k=args.top_k)
+    tasks, models = load_sampling_config(derived_root)
+    print(f"example sampling tasks: {tasks}")
+    print(f"example sampling models: {models}")
+    cases = select_example_cases(
+        hyp_pub, top_k=args.top_k, tasks=tasks, models=models
+    )
     for case in cases:
         print(
             f"{case['case']}: {case['model']} / {case['task']} / "
@@ -320,13 +488,17 @@ def main():
     frames = []
     accepted_by_cell = {}
     seed_texts = {}
+    # Per (case, seed, condition): (emb array shape (n_chains, n_hops, n_dim),
+    # chain ids). Collected so PC1 can be fit per example seed on the pooled
+    # chains/hops of the two H1 plotted conditions.
+    emb_by_seed: dict[tuple[str, str, str], tuple[np.ndarray, list[int]]] = {}
     for (case, rank, seed, cell) in jobs:
         print(
             f"computing {case['case']} rank {rank} ({seed}) for {cell['model']} / "
             f"{cell['task']} / {cell['condition']} ...",
             flush=True,
         )
-        df, accepted_sources, _skipped, seed_text = compute_seed(
+        df, accepted_sources, _skipped, seed_text, emb, chains = compute_seed(
             cell, seed, logs_root, model, args.batch_size
         )
         frames.append(df)
@@ -334,6 +506,7 @@ def main():
             f"{cell['model']}|{cell['config']}|{cell['task']}|{cell['condition']}|{seed}"
         ] = accepted_sources
         seed_texts[(case["case"], seed)] = seed_text
+        emb_by_seed[(case["case"], seed, cell["condition"])] = (emb, chains)
 
     merged = pd.concat(frames, ignore_index=True)
     merged = merged.sort_values(
@@ -345,6 +518,25 @@ def main():
     W.atomic_write_parquet(
         merged, derived_root / "examples_figure_seed_trajectories.parquet"
     )
+
+    # Per-chain PC1 trajectories for the examples-figure H1 panel.
+    chain_pc1_rows, pc1_var_by_seed = _build_chain_pc1(emb_by_seed, cases)
+    if chain_pc1_rows:
+        chain_pc1_df = pd.DataFrame(chain_pc1_rows, columns=CHAIN_PC1_COLUMNS)
+        chain_pc1_df = chain_pc1_df.sort_values(
+            ["model", "task", "condition", "msg_id", "chain", "hop"]
+        ).reset_index(drop=True)
+        W.atomic_write_parquet(
+            chain_pc1_df, derived_root / "examples_figure_chain_pc1.parquet"
+        )
+        print(
+            f"wrote {derived_root / 'examples_figure_chain_pc1.parquet'} "
+            f"({len(chain_pc1_df)} rows; PC1 variance explained per seed: "
+            + ", ".join(f"{k}={v:.3f}" for k, v in pc1_var_by_seed.items())
+            + ")"
+        )
+    else:
+        print("warning: no per-chain PC1 rows written (emb_by_seed empty)")
 
     cases_top1 = []
     for case in cases:
@@ -418,6 +610,16 @@ def main():
                 "generated_at": datetime.now(UTC).isoformat(),
                 "axes": list(AXES_TO_COMPUTE),
                 "cases": cases_topk,
+                "chain_pc1": {
+                    "path": "examples_figure_chain_pc1.parquet",
+                    "fit_conditions": list(PC1_FIT_CONDITIONS),
+                    "centering": "hop-0 mean subtracted",
+                    "sign": "flipped so vs_weighted hop-200 mean is positive",
+                    "var_explained": {
+                        f"{case}|{seed}": var
+                        for (case, seed), var in pc1_var_by_seed.items()
+                    },
+                },
                 "n_cells": len({
                     (cell["model"], cell["config"], cell["task"], cell["condition"])
                     for cells in cells_by_case.values()
