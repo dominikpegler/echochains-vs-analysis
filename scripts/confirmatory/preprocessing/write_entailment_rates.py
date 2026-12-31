@@ -30,6 +30,13 @@ Usage:
     python scripts/confirmatory/preprocessing/write_entailment_rates.py --dry-run
     python scripts/confirmatory/preprocessing/write_entailment_rates.py
     python scripts/confirmatory/preprocessing/write_entailment_rates.py --force
+    python scripts/confirmatory/preprocessing/write_entailment_rates.py --all-hops
+
+With ``--all-hops`` the script scores seed-hop pairs at every hop 1..200
+instead of only the final hop and writes to the parallel
+``derived/entailment_rate_trajectories/`` tree
+(``entailment_rate_trajectories.parquet`` / ``_all.parquet``), leaving the
+final-hop outputs untouched.
 """
 
 from __future__ import annotations
@@ -59,6 +66,7 @@ load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 NLI_MODEL = "microsoft/deberta-large-mnli"
 NLI_MAX_LENGTH = 512
 ENTAILMENT_VERSION = "1"
+TRAJECTORY_VERSION = "1"
 DEFAULT_BATCH_SIZE = 16
 DEFAULT_SEEDS_FILE = W.default_seeds_file()
 
@@ -95,13 +103,17 @@ RATE_COLUMNS = [
 # ---------------------------------------------------------------------------
 
 
-def get_paths():
+def output_stem(all_hops: bool) -> str:
+    return "entailment_rate_trajectories" if all_hops else "entailment_rates"
+
+
+def get_paths(all_hops: bool = False):
     from echochain.utils import get_data_dir
 
     data_dir = Path(get_data_dir())
     return (
         data_dir / "data" / "confirmatory" / "logs",
-        data_dir / "data" / "confirmatory" / "derived" / "entailment_rates",
+        data_dir / "data" / "confirmatory" / "derived" / output_stem(all_hops),
     )
 
 
@@ -219,17 +231,22 @@ def is_current(
     exclude_dialogue: bool,
     nli_model: str,
     max_length: int,
+    all_hops: bool = False,
 ) -> tuple[bool, str]:
-    parquet_path = cell["cell_dir"] / "entailment_rates.parquet"
-    meta_path = cell["cell_dir"] / "entailment_rates.meta.json"
+    stem = output_stem(all_hops)
+    parquet_path = cell["cell_dir"] / f"{stem}.parquet"
+    meta_path = cell["cell_dir"] / f"{stem}.meta.json"
     if not parquet_path.exists() or not meta_path.exists():
         return False, "missing parquet or meta"
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False, "unreadable meta"
-    if meta.get("version") != ENTAILMENT_VERSION:
-        return False, f"version {meta.get('version')} != {ENTAILMENT_VERSION}"
+    expected_version = TRAJECTORY_VERSION if all_hops else ENTAILMENT_VERSION
+    if meta.get("version") != expected_version:
+        return False, f"version {meta.get('version')} != {expected_version}"
+    if bool(meta.get("all_hops", False)) != bool(all_hops):
+        return False, "scoring mode changed"
     if meta.get("nli_model") != nli_model:
         return False, "NLI model changed"
     if int(meta.get("nli_max_length", -1)) != int(max_length):
@@ -311,7 +328,7 @@ def canonical_label(name: str) -> str:
     raise ValueError(f"unknown NLI label: {name}")
 
 
-def select_accepted_records(cell: dict, logs_root: Path):
+def select_accepted_records(cell: dict, logs_root: Path, all_hops: bool = False):
     """Read candidate logs and keep the highest complete replicate per pair."""
     records = []
     accepted_sources = []
@@ -348,15 +365,19 @@ def select_accepted_records(cell: dict, logs_root: Path):
                 "sha256": hashlib.sha256(raw).hexdigest(),
             }
         )
-        records.append(
-            {
-                "msg_id": seed,
-                "chain": int(chain_idx),
-                "rep": int(cand["parsed"]["rep"]),
-                "seed_text": chain[0]["text"],
-                "hop_text": chain[W.HOPS]["text"],
-            }
-        )
+        rec = {
+            "msg_id": seed,
+            "chain": int(chain_idx),
+            "rep": int(cand["parsed"]["rep"]),
+            "seed_text": chain[0]["text"],
+        }
+        if all_hops:
+            rec["hop_texts"] = [
+                chain[hop]["text"] for hop in range(1, int(W.HOPS) + 1)
+            ]
+        else:
+            rec["hop_text"] = chain[W.HOPS]["text"]
+        records.append(rec)
     return records, accepted_sources, skipped
 
 
@@ -370,51 +391,57 @@ def compute_cell(
     class_idx,
     max_length: int,
     batch_size: int,
+    all_hops: bool = False,
 ):
-    records, accepted_sources, skipped = select_accepted_records(cell, logs_root)
+    records, accepted_sources, skipped = select_accepted_records(
+        cell, logs_root, all_hops=all_hops
+    )
     for name, problem in skipped:
         print(f"  skip {name}: {problem}")
 
+    hops = list(range(1, int(W.HOPS) + 1)) if all_hops else [int(W.HOPS)]
     pairs = []
     for rec in records:
-        pairs.append((rec["seed_text"], rec["hop_text"]))  # ab: seed -> hop
-        pairs.append((rec["hop_text"], rec["seed_text"]))  # ba: hop -> seed
+        for hop in hops:
+            hop_text = rec["hop_texts"][hop - 1] if all_hops else rec["hop_text"]
+            pairs.append((rec["seed_text"], hop_text))  # ab: seed -> hop
+            pairs.append((hop_text, rec["seed_text"]))  # ba: hop -> seed
 
     probs = score_pairs(pairs, model, tok, device, max_length, batch_size)
     rows = []
-    for i, rec in enumerate(records):
-        p_ab = probs[2 * i]
-        p_ba = probs[2 * i + 1]
-        label_ab = canonical_label(id2label[int(np.argmax(p_ab))])
-        label_ba = canonical_label(id2label[int(np.argmax(p_ba))])
-        rows.append(
-            {
-                "model": cell["model"],
-                "config": cell["config"],
-                "task": cell["task"],
-                "condition": cell["condition"],
-                "msg_id": rec["msg_id"],
-                "chain": rec["chain"],
-                "rep": rec["rep"],
-                "hop": int(W.HOPS),
-                "label_ab": label_ab,
-                "entail_ab": int(label_ab == "entailment"),
-                "p_entail_ab": float(p_ab[class_idx["entail"]]),
-                "p_neutral_ab": float(p_ab[class_idx["neutral"]]),
-                "p_contradict_ab": float(p_ab[class_idx["contradict"]]),
-                "label_ba": label_ba,
-                "entail_ba": int(label_ba == "entailment"),
-                "p_entail_ba": float(p_ba[class_idx["entail"]]),
-                "p_neutral_ba": float(p_ba[class_idx["neutral"]]),
-                "p_contradict_ba": float(p_ba[class_idx["contradict"]]),
-            }
-        )
+    k = 0
+    for rec in records:
+        for hop in hops:
+            p_ab = probs[k]
+            p_ba = probs[k + 1]
+            k += 2
+            label_ab = canonical_label(id2label[int(np.argmax(p_ab))])
+            label_ba = canonical_label(id2label[int(np.argmax(p_ba))])
+            rows.append(
+                {
+                    "model": cell["model"],
+                    "config": cell["config"],
+                    "task": cell["task"],
+                    "condition": cell["condition"],
+                    "msg_id": rec["msg_id"],
+                    "chain": rec["chain"],
+                    "rep": rec["rep"],
+                    "hop": int(hop),
+                    "label_ab": label_ab,
+                    "entail_ab": int(label_ab == "entailment"),
+                    "p_entail_ab": float(p_ab[class_idx["entail"]]),
+                    "p_neutral_ab": float(p_ab[class_idx["neutral"]]),
+                    "p_contradict_ab": float(p_ab[class_idx["contradict"]]),
+                    "label_ba": label_ba,
+                    "entail_ba": int(label_ba == "entailment"),
+                    "p_entail_ba": float(p_ba[class_idx["entail"]]),
+                    "p_neutral_ba": float(p_ba[class_idx["neutral"]]),
+                    "p_contradict_ba": float(p_ba[class_idx["contradict"]]),
+                }
+            )
     if rows:
-        df = (
-            pd.DataFrame(rows)
-            .sort_values(["msg_id", "chain"])
-            .reset_index(drop=True)
-        )
+        sort_cols = ["msg_id", "chain"] + (["hop"] if all_hops else [])
+        df = pd.DataFrame(rows).sort_values(sort_cols).reset_index(drop=True)
     else:
         df = pd.DataFrame(columns=RATE_COLUMNS)
     return df, accepted_sources, skipped
@@ -425,17 +452,24 @@ def compute_cell(
 # ---------------------------------------------------------------------------
 
 
-def rebuild_global_export(derived_root: Path, seeds_df: pd.DataFrame, exclude_dialogue: bool):
-    cell_parquet_files = sorted(derived_root.glob("*/*/*/*/entailment_rates.parquet"))
-    cell_meta_files = sorted(derived_root.glob("*/*/*/*/entailment_rates.meta.json"))
+def rebuild_global_export(
+    derived_root: Path,
+    seeds_df: pd.DataFrame,
+    exclude_dialogue: bool,
+    all_hops: bool = False,
+):
+    stem = output_stem(all_hops)
+    cell_parquet_files = sorted(derived_root.glob(f"*/*/*/*/{stem}.parquet"))
+    cell_meta_files = sorted(derived_root.glob(f"*/*/*/*/{stem}.meta.json"))
 
     if cell_parquet_files:
         frames = [pd.read_parquet(p) for p in cell_parquet_files]
         merged = pd.concat(frames, ignore_index=True)
-        merged = merged.sort_values(
-            ["model", "task", "condition", "msg_id", "chain"]
-        ).reset_index(drop=True)
-        W.atomic_write_parquet(merged, derived_root / "entailment_rates_all.parquet")
+        sort_cols = ["model", "task", "condition", "msg_id", "chain"] + (
+            ["hop"] if all_hops else []
+        )
+        merged = merged.sort_values(sort_cols).reset_index(drop=True)
+        W.atomic_write_parquet(merged, derived_root / f"{stem}_all.parquet")
     else:
         merged = pd.DataFrame(columns=RATE_COLUMNS)
 
@@ -445,9 +479,14 @@ def rebuild_global_export(derived_root: Path, seeds_df: pd.DataFrame, exclude_di
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         max_length = int(meta.get("nli_max_length", NLI_MAX_LENGTH))
         max_lengths.add(max_length)
-        parquet_path = meta_path.with_name("entailment_rates.parquet")
+        parquet_path = meta_path.with_name(f"{stem}.parquet")
         cell_df = pd.read_parquet(parquet_path) if parquet_path.exists() else None
-        n_chains = int(len(cell_df)) if cell_df is not None else 0
+        if cell_df is not None and all_hops:
+            n_chains = int(
+                cell_df[["msg_id", "chain"]].drop_duplicates().shape[0]
+            )
+        else:
+            n_chains = int(len(cell_df)) if cell_df is not None else 0
         expected = expected_seeds_for_task(
             seeds_df, meta["task"], bool(meta.get("dialogue_excluded"))
         )
@@ -466,9 +505,21 @@ def rebuild_global_export(derived_root: Path, seeds_df: pd.DataFrame, exclude_di
         )
 
     sorted_max_lengths = sorted(max_lengths)
+    if all_hops:
+        total_chains = (
+            int(
+                merged[["model", "task", "condition", "msg_id", "chain"]]
+                .drop_duplicates()
+                .shape[0]
+            )
+            if len(merged)
+            else 0
+        )
+    else:
+        total_chains = int(len(merged))
     payload = {
         "generated_at": datetime.now(UTC).isoformat(),
-        "version": ENTAILMENT_VERSION,
+        "version": TRAJECTORY_VERSION if all_hops else ENTAILMENT_VERSION,
         "nli_model": NLI_MODEL,
         "nli_max_length": (
             sorted_max_lengths[0] if len(sorted_max_lengths) == 1 else None
@@ -476,12 +527,16 @@ def rebuild_global_export(derived_root: Path, seeds_df: pd.DataFrame, exclude_di
         "nli_max_lengths": sorted_max_lengths,
         "dialogue_excluded": bool(exclude_dialogue),
         "n_cells": len(cells),
-        "total_chains": int(len(merged)),
+        "total_chains": total_chains,
         "cells": sorted(
             cells,
             key=lambda c: (c["model"], c["task"], c["condition"]),
         ),
     }
+    if all_hops:
+        payload["all_hops"] = True
+        payload["n_hops"] = int(merged["hop"].nunique()) if len(merged) else 0
+        payload["total_rows"] = int(len(merged))
     W.atomic_write_text(
         derived_root / "coverage.json",
         json.dumps(payload, indent=2, ensure_ascii=False),
@@ -497,6 +552,11 @@ def rebuild_global_export(derived_root: Path, seeds_df: pd.DataFrame, exclude_di
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--force", action="store_true", help="recompute every cell")
+    ap.add_argument(
+        "--all-hops",
+        action="store_true",
+        help="score every hop 1..200 (trajectories) in a separate derived tree",
+    )
     ap.add_argument(
         "--dry-run",
         action="store_true",
@@ -532,7 +592,8 @@ def main():
     exclude_dialogue = not args.include_dialogue
     keep = keep_seeds(seeds_df, exclude_dialogue)
 
-    logs_root, derived_root = get_paths()
+    all_hops = bool(args.all_hops)
+    logs_root, derived_root = get_paths(all_hops=all_hops)
     if not logs_root.is_dir():
         print(f"no confirmatory logs under {logs_root}")
         return 0
@@ -551,6 +612,7 @@ def main():
             exclude_dialogue=exclude_dialogue,
             nli_model=NLI_MODEL,
             max_length=max_length,
+            all_hops=all_hops,
         )
         if args.force or not current:
             pending[key] = cell
@@ -563,7 +625,11 @@ def main():
         )
 
     total_pairs = sum(len(c["pairs"]) for c in pending.values())
-    print(f"\n{len(pending)} pending cell(s), up to {total_pairs} seed-chain pair(s) to score")
+    mode = "all hops 1..200" if all_hops else f"final hop {W.HOPS}"
+    print(
+        f"\n{len(pending)} pending cell(s), up to {total_pairs} seed-chain pair(s) "
+        f"to score ({mode})"
+    )
     if args.dry_run:
         return 0
 
@@ -598,18 +664,27 @@ def main():
                 class_idx,
                 max_length,
                 args.batch_size,
+                all_hops=all_hops,
             )
             cell_dir = cell["cell_dir"]
             cell_dir.mkdir(parents=True, exist_ok=True)
-            parquet_path = cell_dir / "entailment_rates.parquet"
-            meta_path = cell_dir / "entailment_rates.meta.json"
+            stem = output_stem(all_hops)
+            parquet_path = cell_dir / f"{stem}.parquet"
+            meta_path = cell_dir / f"{stem}.meta.json"
             W.atomic_write_parquet(df, parquet_path)
             expected = expected_seeds_for_task(seeds_df, cell["task"], exclude_dialogue)
+            if all_hops:
+                n_chains = int(
+                    df[["msg_id", "chain"]].drop_duplicates().shape[0]
+                )
+            else:
+                n_chains = int(len(df))
             W.atomic_write_text(
                 meta_path,
                 json.dumps(
                     {
-                        "version": ENTAILMENT_VERSION,
+                        "version": TRAJECTORY_VERSION if all_hops else ENTAILMENT_VERSION,
+                        "all_hops": all_hops,
                         "nli_model": NLI_MODEL,
                         "nli_max_length": max_length,
                         "device": device,
@@ -619,7 +694,8 @@ def main():
                         "config": cell["config"],
                         "task": cell["task"],
                         "condition": cell["condition"],
-                        "n_chains": int(len(df)),
+                        "n_chains": n_chains,
+                        "n_rows": int(len(df)),
                         "n_seeds": int(df["msg_id"].nunique()) if len(df) else 0,
                         "expected": {
                             "seeds": expected,
@@ -632,12 +708,14 @@ def main():
                     indent=2,
                 ),
             )
-            print(f"  wrote {parquet_path} ({len(df)} chains)")
+            print(f"  wrote {parquet_path} ({len(df)} rows)")
 
     derived_root.mkdir(parents=True, exist_ok=True)
-    merged = rebuild_global_export(derived_root, seeds_df, exclude_dialogue)
+    merged = rebuild_global_export(
+        derived_root, seeds_df, exclude_dialogue, all_hops=all_hops
+    )
     elapsed = (datetime.now(UTC) - t0).total_seconds()
-    print(f"\nmerged {len(merged)} chain rows; total elapsed {elapsed / 60:.1f} min")
+    print(f"\nmerged {len(merged)} rows; total elapsed {elapsed / 60:.1f} min")
     print(f"derived root: {derived_root}")
     return 0
 
