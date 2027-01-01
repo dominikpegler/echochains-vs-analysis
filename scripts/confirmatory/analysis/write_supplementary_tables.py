@@ -95,7 +95,7 @@ def write_variance_tables():
     )
     spec = TableSpec(
         caption=(
-            "Variance decomposition of final-hop full embeddings (exploratory). "
+            "Variance decomposition of final-hop full embeddings. "
             "Entries are the mean over the 768 embedding dimensions of the random-intercept "
             "REML mixed-model components: between-seed variance, within-seed "
             "(between-chain) variance, their sum (total), and the intraclass "
@@ -140,7 +140,7 @@ def write_variance_tables():
         df2 = pd.DataFrame(table_rows)
         spec2 = TableSpec(
             caption=(
-                f"Variance-decomposition contrasts, VS minus {rlabel} (exploratory). "
+                f"Variance-decomposition contrasts, VS minus {rlabel}. "
                 "Each cell is the mean contrast with its paired seed-cluster bootstrap "
                 "95\\% interval (1,000 resamples); components are averaged over the 768 "
                 "embedding dimensions."
@@ -188,7 +188,7 @@ def write_truncation_tables():
     df = pd.DataFrame(rows)
     spec = TableSpec(
         caption=(
-            "Truncation sensitivity: complete-case analysis (exploratory). "
+            "Truncation sensitivity: complete-case analysis. "
             "A seed is excluded across conditions in a model-task cell when any "
             "accepted chain exceeded the 384-token embedding limit at the final "
             "hop or the 512-token NLI limit for the seed-hop pair. Retained chains "
