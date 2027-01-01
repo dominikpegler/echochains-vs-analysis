@@ -47,6 +47,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 from datetime import UTC, datetime
@@ -228,6 +229,47 @@ def select_example_cases(
             "selection_estimand": "slope_factual_to_narrative",
         },
     ]
+
+
+def select_diversity_seeds_constrained(
+    hyp_pub: Path,
+    model: str,
+    task: str,
+    top_k: int = 3,
+    quantile: float = 0.75,
+):
+    """Diversity seeds with high dispersion contrast and high fidelity.
+
+    Ranks seeds by the full_dispersion VS-minus-direct contrast but keeps only
+    seeds whose VS cosine similarity to the seed is at or above the within-cell
+    ``quantile``. If fewer than ``top_k`` seeds qualify, lowers the quantile
+    (0.75 -> 0.5 -> 0.25 -> 0.0) until enough are available.
+    """
+    pe = pd.read_parquet(hyp_pub / "per_seed_estimands.parquet")
+
+    def seed_values(estimand: str) -> pd.DataFrame:
+        sub = pe[
+            (pe["model"] == model)
+            & (pe["task"] == task)
+            & (pe["estimand"] == estimand)
+        ]
+        return sub.pivot_table(index="msg_id", columns="condition", values="value")
+
+    disp = seed_values("full_dispersion")
+    target = (disp["vs_weighted"] - disp["direct"]).sort_values(ascending=False)
+    fid_vs = seed_values("cosine")["vs_weighted"].reindex(target.index)
+
+    used_quantile = 0.0
+    threshold = float(fid_vs.min())
+    seeds: list[str] = []
+    for q in (quantile, 0.5, 0.25, 0.0):
+        used_quantile = q
+        threshold = float(fid_vs.quantile(q))
+        eligible = fid_vs >= threshold
+        seeds = target[eligible].index[:top_k].tolist()
+        if len(seeds) >= top_k:
+            break
+    return [str(x) for x in seeds], used_quantile, threshold
 
 
 def compute_seed(
@@ -437,11 +479,29 @@ def main():
     cases = select_example_cases(
         hyp_pub, top_k=args.top_k, tasks=tasks, models=models
     )
+    cases_constrained = copy.deepcopy(cases)
+    div_constrained = next(c for c in cases_constrained if c["case"] == "Diversity")
+    constrained_seeds, used_quantile, threshold = select_diversity_seeds_constrained(
+        hyp_pub,
+        div_constrained["model"],
+        div_constrained["task"],
+        top_k=args.top_k,
+    )
+    div_constrained["seeds"] = constrained_seeds
+    div_constrained["selection"] = "constrain_fidelity"
+    div_constrained["constraint_estimand"] = "cosine"
+    div_constrained["constraint_quantile"] = used_quantile
+    div_constrained["constraint_threshold"] = threshold
     for case in cases:
         print(
             f"{case['case']}: {case['model']} / {case['task']} / "
             f"seeds {case['seeds']}"
         )
+    print(
+        f"Diversity (constrain_fidelity, q={used_quantile}, "
+        f"cosine_vs>={threshold:.3f}): {div_constrained['model']} / "
+        f"{div_constrained['task']} / seeds {div_constrained['seeds']}"
+    )
 
     plan = E.build_plan(logs_root, derived_root, keep)
     cells_by_case = {}
@@ -466,9 +526,17 @@ def main():
                 f"found {len(cells)}"
             )
 
+    union_seeds = {case["case"]: list(case["seeds"]) for case in cases}
+    for case in cases_constrained:
+        for seed in case["seeds"]:
+            if seed not in union_seeds[case["case"]]:
+                union_seeds[case["case"]].append(seed)
+    compute_cases = [
+        {**case, "seeds": union_seeds[case["case"]]} for case in cases
+    ]
     jobs = [
         (case, rank, seed, cell)
-        for case in cases
+        for case in compute_cases
         for rank, seed in enumerate(case["seeds"], start=1)
         for cell in cells_by_case[case["case"]]
     ]
@@ -520,7 +588,7 @@ def main():
     )
 
     # Per-chain PC1 trajectories for the examples-figure H1 panel.
-    chain_pc1_rows, pc1_var_by_seed = _build_chain_pc1(emb_by_seed, cases)
+    chain_pc1_rows, pc1_var_by_seed = _build_chain_pc1(emb_by_seed, compute_cases)
     if chain_pc1_rows:
         chain_pc1_df = pd.DataFrame(chain_pc1_rows, columns=CHAIN_PC1_COLUMNS)
         chain_pc1_df = chain_pc1_df.sort_values(
@@ -538,11 +606,11 @@ def main():
     else:
         print("warning: no per-chain PC1 rows written (emb_by_seed empty)")
 
-    cases_top1 = []
-    for case in cases:
-        first = case["seeds"][0]
-        cases_top1.append(
-            {
+    def write_cases_files(case_list, suffix: str):
+        cases_top1 = []
+        for case in case_list:
+            first = case["seeds"][0]
+            entry = {
                 "case": case["case"],
                 "model": case["model"],
                 "config": case["config"],
@@ -551,16 +619,22 @@ def main():
                 "selection_estimand": case["selection_estimand"],
                 "seed_text": seed_texts.get((case["case"], first)),
             }
+            for key in (
+                "selection",
+                "constraint_estimand",
+                "constraint_quantile",
+                "constraint_threshold",
+            ):
+                if key in case:
+                    entry[key] = case[key]
+            cases_top1.append(entry)
+        W.atomic_write_text(
+            derived_root / f"examples_figure_cases{suffix}.json",
+            json.dumps(cases_top1, indent=2, ensure_ascii=False),
         )
-    W.atomic_write_text(
-        derived_root / "examples_figure_cases.json",
-        json.dumps(cases_top1, indent=2, ensure_ascii=False),
-    )
-
-    cases_topk = []
-    for case in cases:
-        cases_topk.append(
-            {
+        cases_topk = []
+        for case in case_list:
+            entry = {
                 "case": case["case"],
                 "model": case["model"],
                 "config": case["config"],
@@ -575,11 +649,23 @@ def main():
                     for i, seed in enumerate(case["seeds"], start=1)
                 ],
             }
+            for key in (
+                "selection",
+                "constraint_estimand",
+                "constraint_quantile",
+                "constraint_threshold",
+            ):
+                if key in case:
+                    entry[key] = case[key]
+            cases_topk.append(entry)
+        W.atomic_write_text(
+            derived_root / f"examples_figure_cases_top{args.top_k}{suffix}.json",
+            json.dumps(cases_topk, indent=2, ensure_ascii=False),
         )
-    W.atomic_write_text(
-        derived_root / f"examples_figure_cases_top{args.top_k}.json",
-        json.dumps(cases_topk, indent=2, ensure_ascii=False),
-    )
+        return cases_topk
+
+    cases_topk = write_cases_files(cases, "")
+    cases_constrained_topk = write_cases_files(cases_constrained, "_constrained")
 
     # Sanity check: hop-200 cosine should match the stored per-seed estimand.
     pe = pd.read_parquet(hyp_pub / "per_seed_estimands.parquet")
@@ -610,6 +696,7 @@ def main():
                 "generated_at": datetime.now(UTC).isoformat(),
                 "axes": list(AXES_TO_COMPUTE),
                 "cases": cases_topk,
+                "cases_constrained": cases_constrained_topk,
                 "chain_pc1": {
                     "path": "examples_figure_chain_pc1.parquet",
                     "fit_conditions": list(PC1_FIT_CONDITIONS),
